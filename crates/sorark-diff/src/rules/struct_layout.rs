@@ -226,3 +226,132 @@ impl StructLayoutDiffRule {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::StructLayoutDiffRule;
+    use crate::rule::DiffRule;
+    use sorark_ir::{
+        ContractModule, SorarkConfig, SourceOrigin, StructFieldSpec, StructSpec, TupleStructSpec,
+        TypeRef,
+    };
+
+    fn rs_module(name: &str) -> ContractModule {
+        ContractModule::new(
+            name,
+            SourceOrigin::RustSource {
+                path: format!("{name}/lib.rs"),
+            },
+        )
+    }
+
+    fn named_struct(name: &str, fields: &[(&str, TypeRef)]) -> StructSpec {
+        StructSpec {
+            name: name.to_string(),
+            fields: fields
+                .iter()
+                .enumerate()
+                .map(|(i, (n, ty))| StructFieldSpec {
+                    name: (*n).to_string(),
+                    ty: ty.clone(),
+                    line: Some((i as u32) + 10),
+                })
+                .collect(),
+            file: Some("lib.rs".to_string()),
+            line: Some(5),
+        }
+    }
+
+    fn tuple_struct(name: &str, fields: &[TypeRef]) -> TupleStructSpec {
+        TupleStructSpec {
+            name: name.to_string(),
+            fields: fields.to_vec(),
+            file: Some("lib.rs".to_string()),
+            line: Some(5),
+        }
+    }
+
+    // --- minimal fixture pair (issue #185) ---
+
+    #[test]
+    fn triggers_on_named_struct_field_mutation() {
+        let mut v1 = rs_module("vault_v1");
+        v1.structs.push(named_struct(
+            "UserVault",
+            &[("owner", TypeRef::Address), ("collateral", TypeRef::I128)],
+        ));
+
+        let mut v2 = rs_module("vault_v2");
+        // Vulnerable: field renamed + type changed + new field added.
+        v2.structs.push(named_struct(
+            "UserVault",
+            &[
+                ("owner", TypeRef::Symbol),
+                ("amount", TypeRef::I128),
+                ("bonus", TypeRef::I128),
+            ],
+        ));
+
+        let diags = StructLayoutDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
+        assert!(
+            diags.iter().any(|d| d.rule_id == "ARK-DIFF-001"),
+            "expected ARK-DIFF-001 for incompatible struct layout mutation, got: {diags:#?}"
+        );
+        assert!(
+            diags.iter().any(|d| d.message.contains("collateral") && d.message.contains("removed or renamed")),
+            "expected removed/renamed field diagnostic, got: {diags:#?}"
+        );
+        assert!(
+            diags.iter().any(|d| d.message.contains("owner") && d.message.contains("changed type")),
+            "expected type-change diagnostic, got: {diags:#?}"
+        );
+        assert!(
+            diags.iter().any(|d| d.message.contains("bonus") && d.message.contains("added new field")),
+            "expected added-field diagnostic, got: {diags:#?}"
+        );
+    }
+
+    #[test]
+    fn passes_when_struct_layout_is_unchanged() {
+        let mut v1 = rs_module("vault_v1");
+        v1.structs.push(named_struct(
+            "UserVault",
+            &[("owner", TypeRef::Address), ("collateral", TypeRef::I128)],
+        ));
+
+        let mut v2 = rs_module("vault_v2");
+        v2.structs.push(named_struct(
+            "UserVault",
+            &[("owner", TypeRef::Address), ("collateral", TypeRef::I128)],
+        ));
+
+        let diags = StructLayoutDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
+        assert!(
+            diags.is_empty(),
+            "expected no diagnostics for unchanged struct layout, got: {diags:#?}"
+        );
+    }
+
+    #[test]
+    fn triggers_on_named_to_tuple_representation_change() {
+        let mut v1 = rs_module("v1");
+        v1.structs.push(named_struct(
+            "State",
+            &[("owner", TypeRef::Address), ("amount", TypeRef::I128)],
+        ));
+
+        let mut v2 = rs_module("v2");
+        v2.tuple_structs
+            .push(tuple_struct("State", &[TypeRef::Address, TypeRef::I128]));
+
+        let diags = StructLayoutDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
+        assert!(
+            diags.iter().any(|d| {
+                d.rule_id == "ARK-DIFF-001"
+                    && d.message.contains("named struct (`ScMap`)")
+                    && d.message.contains("tuple struct (`ScVec`)")
+            }),
+            "expected representation-change diagnostic, got: {diags:#?}"
+        );
+    }
+}
