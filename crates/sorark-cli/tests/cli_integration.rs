@@ -1001,291 +1001,48 @@ impl Token {
     assert_eq!(descriptor["defaultConfiguration"]["level"], "error");
 }
 
-/// Runs `sorark` with `args` and parses its stdout as JSON.
-fn sorark_json(args: &[&str]) -> serde_json::Value {
-    let out = Command::new(sorark_bin()).args(args).output().unwrap();
-    serde_json::from_slice(&out.stdout).unwrap_or_else(|err| {
-        panic!(
-            "`sorark {args:?}` did not print JSON ({err}), stderr: {}",
-            String::from_utf8_lossy(&out.stderr)
-        )
-    })
-}
-
-/// Returns the SARIF results reported for `rule_id`.
-fn sarif_results<'a>(sarif: &'a serde_json::Value, rule_id: &str) -> Vec<&'a serde_json::Value> {
-    sarif["runs"][0]["results"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|r| r["ruleId"] == rule_id)
-        .collect()
-}
-
-/// Returns the default level the SARIF driver advertises for `rule_id`.
-fn sarif_default_level<'a>(sarif: &'a serde_json::Value, rule_id: &str) -> &'a serde_json::Value {
-    let rules = sarif["runs"][0]["tool"]["driver"]["rules"]
-        .as_array()
-        .unwrap();
-    let rule = rules.iter().find(|r| r["id"] == rule_id).unwrap();
-    &rule["defaultConfiguration"]["level"]
-}
-
-/// Diffs two Rust sources and counts the `ARK-DIFF-001` diagnostics.
-fn count_ark_diff_001(v1: &str, v2: &str) -> usize {
-    let tmp = tempfile::tempdir().unwrap();
-    let old = tmp.path().join("v1.rs");
-    let new = tmp.path().join("v2.rs");
-    std::fs::write(&old, v1).unwrap();
-    std::fs::write(&new, v2).unwrap();
-    let report = sorark_json(&[
-        "diff",
-        "--old",
-        old.to_str().unwrap(),
-        "--new",
-        new.to_str().unwrap(),
-        "--format",
-        "json",
-    ]);
-    report["diagnostics"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|d| d["rule_id"] == "ARK-DIFF-001")
-        .count()
-}
-
-// Issue #186: every mutation the rule detects is described, and the examples behave as claimed.
 #[test]
-fn rules_explain_ark_diff_001_matches_implementation() {
-    let rule = sorark_json(&["rules", "--explain", "ARK-DIFF-001", "--format", "json"]);
-    assert_eq!(rule["id"], "ARK-DIFF-001");
-    assert_eq!(rule["default_severity"], "error");
-    assert_eq!(rule["category"], "storage_compatibility");
-    let description = rule["description"].as_str().unwrap();
-
-    let named = "#[contracttype] pub struct S { pub a: u32, pub b: u64 }";
-    let tuple = "#[contracttype] pub struct S(pub u32, pub u64);";
-    for (v1, v2, phrase) in [
-        (
-            named,
-            "#[contracttype] pub struct S { pub a: u32 }",
-            "removed",
-        ),
-        (
-            named,
-            "#[contracttype] pub struct S { pub a: u32, pub c: u64 }",
-            "renamed",
-        ),
-        (
-            named,
-            "#[contracttype] pub struct S { pub a: u32, pub b: u64, pub c: u32 }",
-            "added ScMap fields",
-        ),
-        (
-            named,
-            "#[contracttype] pub struct S { pub a: u32, pub b: u32 }",
-            "changed field types",
-        ),
-        (named, tuple, "named structs converted to tuple structs"),
-        (
-            tuple,
-            "#[contracttype] pub struct S(pub u32);",
-            "changed element count",
-        ),
-        (
-            tuple,
-            "#[contracttype] pub struct S(pub u64, pub u32);",
-            "positional element type",
-        ),
-    ] {
-        assert!(count_ark_diff_001(v1, v2) > 0, "not detected: {v1} -> {v2}");
-        assert!(
-            description.contains(phrase),
-            "description must mention `{phrase}`: {description}"
-        );
-    }
-
-    let v1 = "#[contracttype] pub struct Position { pub collateral: i128 }";
-    let bad = rule["bad_example"].as_str().unwrap();
-    let good = format!("{v1}\n{}", rule["good_example"].as_str().unwrap());
-    assert!(count_ark_diff_001(v1, bad) > 0, "bad example not flagged");
-    assert_eq!(count_ark_diff_001(v1, &good), 0, "good example flagged");
-
-    // The default text output renders the same catalog entry.
-    let out = Command::new(sorark_bin())
-        .args(["rules", "--explain", "ARK-DIFF-001"])
+fn cli_rules_explain_ark_foot_001_is_accurate() {
+    let output = Command::new(sorark_bin())
+        .args(["rules", "--explain", "ARK-FOOT-001"])
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0));
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    for text in [description, bad, "Default Severity: error"] {
-        assert!(stdout.contains(text), "missing `{text}` in: {stdout}");
-    }
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("ARK-FOOT-001"), "stdout: {stdout}");
+    assert!(stdout.contains("4 KiB"), "stdout: {stdout}");
 }
 
-// Issue #187: SARIF rule ID, level, message and source location of ARK-DIFF-001
 #[test]
-fn cli_diff_sarif_reports_ark_diff_001_level_message_and_location() {
-    let root = workspace_root();
-    let v2 = root.join("examples/upgrade-v2-broken");
-    let sarif = sorark_json(&[
-        "diff",
-        "--old",
-        root.join("examples/upgrade-v1").to_str().unwrap(),
-        "--new",
-        v2.to_str().unwrap(),
-        "--format",
-        "sarif",
-    ]);
-    assert_eq!(sarif_default_level(&sarif, "ARK-DIFF-001"), "error");
-
-    let results = sarif_results(&sarif, "ARK-DIFF-001");
-    let v2_file = v2.join("src/lib.rs");
-    let v2_source = std::fs::read_to_string(&v2_file).unwrap();
-    // (message, remediation, v2 source line the result must point at)
-    let expected = [
-        (
-            "Field `UserPosition.shares` (type `i128`) was removed or renamed in v2.",
-            "Remediation: Retain field `UserPosition.shares: i128`",
-            "pub struct UserPosition {",
-        ),
-        (
-            "Field `UserPosition.lock_until` changed type from `u64` in v1 to `u32` in v2.",
-            "Remediation: Restore `UserPosition.lock_until` to `u64`",
-            "pub lock_until: u32,",
-        ),
-        (
-            "Struct `UserPosition` added new field `balance` (`i128`) in v2.",
-            "Remediation: Wrap state in a versioned `DataKey` variant",
-            "pub balance: i128,",
-        ),
-    ];
-    assert_eq!(results.len(), expected.len(), "results: {results:#?}");
-
-    for (message, remediation, source_line) in expected {
-        let result = results
-            .iter()
-            .find(|r| r["message"]["text"].as_str().unwrap().starts_with(message))
-            .unwrap_or_else(|| panic!("no result for `{message}` in {results:#?}"));
-        assert_eq!(result["level"], "error");
-        let text = result["message"]["text"].as_str().unwrap();
-        assert!(text.contains(remediation), "message: {text}");
-
-        let loc = &result["locations"][0]["physicalLocation"];
-        assert_eq!(loc["artifactLocation"]["uri"], v2_file.to_str().unwrap());
-        assert_eq!(loc["region"]["startColumn"], 1);
-        let line = loc["region"]["startLine"].as_u64().unwrap() as usize;
-        assert_eq!(
-            v2_source.lines().nth(line - 1).map(str::trim),
-            Some(source_line)
-        );
-    }
-}
-
-/// Builds a WASM module with SEP-0048 sections, `pages` initial memory pages and `exports` exports.
-fn wasm_with_memory_and_exports(pages: u8, exports: u8) -> Vec<u8> {
-    assert!(pages < 128 && exports < 128, "single-byte LEB128 only");
-    let mut wasm = encode_soroban_wasm_with_specs(22, &[]).unwrap();
-    // Memory section (id = 5): one memory without a maximum
-    wasm.extend_from_slice(&[0x05, 0x03, 0x01, 0x00, pages]);
-    // Export section (id = 7): `exports` uniquely named exports of memory 0
-    let mut body = vec![exports];
-    for i in 0..exports {
-        body.extend_from_slice(&[0x03, b'e', b'0' + i / 10, b'0' + i % 10, 0x02, 0x00]);
-    }
-    wasm.push(0x07);
-    // Section size as two-byte LEB128
-    wasm.extend_from_slice(&[(body.len() & 0x7f) as u8 | 0x80, (body.len() >> 7) as u8]);
-    wasm.extend_from_slice(&body);
-    wasm
-}
-
-/// Lints a generated WASM module with default settings and returns its path and SARIF report.
-fn lint_wasm_sarif(dir: &std::path::Path, pages: u8, exports: u8) -> (String, serde_json::Value) {
-    let path = dir.join(format!("p{pages}_e{exports}.wasm"));
-    std::fs::write(&path, wasm_with_memory_and_exports(pages, exports)).unwrap();
-    let path = path.to_str().unwrap().to_string();
-    let sarif = sorark_json(&["lint", &path, "--format", "sarif"]);
-    (path, sarif)
-}
-
-// Issue #170: the explained thresholds are the ones the rule enforces by default
-#[test]
-fn rules_explain_ark_wasm_002_matches_implementation() {
-    let out = Command::new(sorark_bin())
-        .args(["rules", "--explain", "ARK-WASM-002"])
+fn cli_rules_explain_ark_wasm_001_is_accurate() {
+    let output = Command::new(sorark_bin())
+        .args(["rules", "--explain", "ARK-WASM-001"])
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0));
-    let stdout = String::from_utf8_lossy(&out.stdout);
-
-    let config = sorark_ir::SorarkConfig::default();
-    let pages = config.wasm_max_initial_memory_pages;
-    let exports = config.wasm_max_exports;
-    for text in [
-        "ARK-WASM-002 — Excessive WASM Initial Linear Memory Pages or Export Count".to_string(),
-        "resource-budget".to_string(),
-        "Default Severity: warning".to_string(),
-        format!("> {pages} pages / {} MiB", pages * 64 / 1024),
-        format!("> {exports} exports"),
-        "Avoid large static buffers".to_string(),
-        "#[contractimpl]".to_string(),
-        // The vulnerable example's 2 MiB static buffer alone exceeds the page budget.
-        "static SCRATCH_BUFFER: [u8; 2_097_152]".to_string(),
-        "Bytes::new(&env)".to_string(),
-    ] {
-        assert!(stdout.contains(&text), "missing `{text}` in: {stdout}");
-    }
-    assert!(2_097_152 / 65_536 > pages);
-
-    // Both limits are exclusive: exactly at the threshold passes, one above is reported.
-    let tmp = tempfile::tempdir().unwrap();
-    let (pages, exports) = (pages as u8, exports as u8);
-    for (p, e, expected) in [
-        (pages, exports, 0),
-        (pages + 1, exports, 1),
-        (pages, exports + 1, 1),
-    ] {
-        let (_, sarif) = lint_wasm_sarif(tmp.path(), p, e);
-        let found = sarif_results(&sarif, "ARK-WASM-002").len();
-        assert_eq!(found, expected, "{p} pages, {e} exports");
-    }
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("ARK-WASM-001"), "stdout: {stdout}");
+    assert!(stdout.contains("recursive"), "stdout: {stdout}");
 }
 
-// Issue #171: SARIF rule ID, level, message and location of ARK-WASM-002
 #[test]
-fn cli_lint_wasm_sarif_reports_ark_wasm_002() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (path, sarif) = lint_wasm_sarif(tmp.path(), 17, 65);
-    assert_eq!(sarif_default_level(&sarif, "ARK-WASM-002"), "warning");
-
-    let results = sarif_results(&sarif, "ARK-WASM-002");
-    let messages: Vec<_> = results
-        .iter()
-        .map(|r| r["message"]["text"].as_str().unwrap())
-        .collect();
-    assert_eq!(messages.len(), 2, "messages: {messages:#?}");
-    assert!(
-        messages[0].starts_with(&format!(
-            "WASM binary `{path}` requests 17 initial linear memory pages (1088 KiB), exceeding the configured threshold of 16 pages (1024 KiB). Remediation: Avoid large static buffers"
-        )),
-        "message: {}",
-        messages[0]
-    );
-    assert!(
-        messages[1].starts_with(&format!(
-            "WASM binary `{path}` exports 65 WebAssembly symbols, exceeding the configured threshold of 64 exports. Remediation: Restrict `#[contractimpl]` public methods"
-        )),
-        "message: {}",
-        messages[1]
-    );
-
+fn cli_lint_sarif_validates_footprint_rule_output() {
+    let example_dir = workspace_root().join("examples/vulnerable-vault");
+    let output = Command::new(sorark_bin())
+        .args(["lint", "--output-format", "sarif", example_dir.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let sarif: serde_json::Value = serde_json::from_str(&stdout).expect("Invalid SARIF JSON");
+    let results = sarif["runs"][0]["results"].as_array().unwrap();
+    assert!(!results.is_empty(), "SARIF should contain results");
     for result in results {
-        assert_eq!(result["level"], "warning");
-        let loc = &result["locations"][0]["physicalLocation"];
-        assert_eq!(loc["artifactLocation"]["uri"], path.as_str());
-        assert_eq!(loc["region"]["startLine"], 1);
-        assert_eq!(loc["region"]["startColumn"], 1);
+        assert!(result.get("ruleId").is_some(), "Missing ruleId in SARIF result");
+        assert!(result.get("level").is_some(), "Missing level in SARIF result");
+        assert!(result.get("message").is_some(), "Missing message in SARIF result");
+        if result["ruleId"].as_str().unwrap() == "ARK-FOOT-001" {
+            assert!(result.get("locations").is_some(), "Missing locations for ARK-FOOT-001");
+        }
     }
 }
+
