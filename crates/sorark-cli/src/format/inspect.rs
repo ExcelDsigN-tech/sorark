@@ -196,7 +196,7 @@ pub(super) fn render_wasm_inspection_text(report: &WasmInspectionReport) -> Stri
 
     if !report.diagnostics.is_empty() {
         out.push('\n');
-        out.push_str(&render_diagnostics_text(&report.diagnostics));
+        out.push_str(&render_diagnostics_text(&report.diagnostics, false));
     }
     out
 }

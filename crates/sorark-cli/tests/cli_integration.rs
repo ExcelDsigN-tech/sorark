@@ -1039,3 +1039,289 @@ fn cli_lint_sarif_validates_footprint_rule_output() {
     }
 }
 
+#[test]
+fn cli_lint_output_flag_writes_sarif_report_to_file_and_keeps_exit_code() {
+    let tmp = tempfile::tempdir().unwrap();
+    let report_path = tmp.path().join("out").join("report.sarif");
+    let example_dir = workspace_root().join("examples/vulnerable-vault");
+
+    let output = Command::new(sorark_bin())
+        .args([
+            "lint",
+            example_dir.to_str().unwrap(),
+            "--format",
+            "sarif",
+            "--output",
+            report_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        output.stdout.is_empty(),
+        "report should go to the file, not stdout: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let contents = std::fs::read_to_string(report_path).unwrap();
+    let sarif: serde_json::Value = serde_json::from_str(&contents).unwrap();
+    assert_eq!(sarif["version"], "2.1.0");
+    let results = sarif["runs"][0]["results"].as_array().unwrap();
+    assert!(results.iter().any(|r| r["ruleId"] == "ARK-STOR-001"));
+}
+
+#[test]
+fn cli_lint_short_output_flag_returns_zero_when_clean() {
+    let tmp = tempfile::tempdir().unwrap();
+    let report_path = tmp.path().join("clean.txt");
+    let example_dir = workspace_root().join("examples/upgrade-v1");
+
+    let output = Command::new(sorark_bin())
+        .args([
+            "lint",
+            example_dir.to_str().unwrap(),
+            "-o",
+            report_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty());
+    let report = std::fs::read_to_string(report_path).unwrap();
+    assert!(report.contains("0 error(s)"), "report: {report}");
+}
+
+#[test]
+fn cli_diff_output_flag_writes_report_to_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let report_path = tmp.path().join("nested/dir/diff.json");
+    let v1_dir = workspace_root().join("examples/upgrade-v1");
+    let v2_dir = workspace_root().join("examples/upgrade-v2-broken");
+
+    let output = Command::new(sorark_bin())
+        .args([
+            "diff",
+            "--old",
+            v1_dir.to_str().unwrap(),
+            "--new",
+            v2_dir.to_str().unwrap(),
+            "--format",
+            "json",
+            "--output",
+            report_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let contents = std::fs::read_to_string(report_path).unwrap();
+    let report: serde_json::Value = serde_json::from_str(&contents).unwrap();
+    assert!(report.is_object(), "report: {report}");
+}
+
+#[test]
+fn cli_inspect_output_flag_writes_report_to_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let wasm_path = tmp.path().join("test.wasm");
+    let report_path = tmp.path().join("reports").join("inspect.md");
+    let wasm = encode_soroban_wasm_with_specs(22, &[]).unwrap();
+    std::fs::write(&wasm_path, wasm).unwrap();
+
+    let output = Command::new(sorark_bin())
+        .args([
+            "inspect",
+            wasm_path.to_str().unwrap(),
+            "--format",
+            "markdown",
+            "--output",
+            report_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty());
+    let report = std::fs::read_to_string(report_path).unwrap();
+    assert!(report.contains("Initial Memory Pages"), "report: {report}");
+}
+
+#[test]
+fn cli_text_output_has_no_ansi_codes_when_piped_or_color_disabled() {
+    let example_dir = workspace_root().join("examples/vulnerable-vault");
+    let example = example_dir.to_str().unwrap();
+
+    let piped = Command::new(sorark_bin())
+        .args(["lint", example])
+        .env_remove("NO_COLOR")
+        .output()
+        .unwrap();
+    let no_color_flag = Command::new(sorark_bin())
+        .args(["--no-color", "lint", example])
+        .env_remove("NO_COLOR")
+        .output()
+        .unwrap();
+    let no_color_env = Command::new(sorark_bin())
+        .args(["lint", example])
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+
+    for output in [&piped, &no_color_flag, &no_color_env] {
+        assert_eq!(output.status.code(), Some(1));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("error[ARK-STOR-001]"), "stdout: {stdout}");
+        assert!(!stdout.contains("\x1b["), "stdout: {stdout:?}");
+    }
+}
+
+/// Runs `sorark rules --format json` with extra args and returns the listed rules.
+fn rules_json(extra: &[&str]) -> Vec<serde_json::Value> {
+    let output = Command::new(sorark_bin())
+        .args(["rules", "--format", "json"])
+        .args(extra)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_rules_category_filters_the_catalog() {
+    let all = rules_json(&[]);
+    for category in ["storage-safety", "abi-compatibility", "state-archival"] {
+        // JSON serializes categories in snake_case (`storage_safety`).
+        let json_name = category.replace('-', "_");
+        let filtered = rules_json(&["--category", category]);
+        let expected = all.iter().filter(|r| r["category"] == *json_name).count();
+        assert!(!filtered.is_empty(), "no rules for {category}");
+        assert_eq!(filtered.len(), expected, "{category}");
+        assert!(
+            filtered.iter().all(|r| r["category"] == *json_name),
+            "{category}"
+        );
+    }
+
+    let text = Command::new(sorark_bin())
+        .args(["rules", "--category", "state-archival"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&text.stdout);
+    assert!(stdout.contains("(state-archival)"), "stdout: {stdout}");
+    assert!(!stdout.contains("(storage-safety)"), "stdout: {stdout}");
+
+    let markdown = Command::new(sorark_bin())
+        .args([
+            "rules",
+            "--category",
+            "abi-compatibility",
+            "--format",
+            "markdown",
+        ])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&markdown.stdout);
+    assert!(stdout.contains("abi-compatibility"), "stdout: {stdout}");
+    assert!(!stdout.contains("storage-safety"), "stdout: {stdout}");
+}
+
+#[test]
+fn cli_rules_rejects_unknown_category_with_valid_values() {
+    let output = Command::new(sorark_bin())
+        .args(["rules", "--category", "gas"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for category in [
+        "storage-safety",
+        "state-archival",
+        "upgrade-auth",
+        "storage-compatibility",
+        "abi-compatibility",
+        "resource-budget",
+    ] {
+        assert!(stderr.contains(category), "stderr: {stderr}");
+    }
+}
+
+#[test]
+fn cli_lint_gitlab_format_emits_code_quality_json() {
+    let example_dir = workspace_root().join("examples/vulnerable-vault");
+    let example = example_dir.to_str().unwrap();
+    let output = Command::new(sorark_bin())
+        .args(["lint", example, "--format", "gitlab"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+
+    let report: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(!report.is_empty());
+    for issue in &report {
+        let mut keys: Vec<&str> = issue
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["check_name", "description", "fingerprint", "location", "severity"],
+            "issue: {issue}"
+        );
+        assert!(issue["check_name"].as_str().unwrap().starts_with("ARK-"));
+        assert!(!issue["description"].as_str().unwrap().is_empty());
+        let severity = issue["severity"].as_str().unwrap();
+        assert!(
+            ["critical", "major", "minor", "info"].contains(&severity),
+            "issue: {issue}"
+        );
+        assert!(issue["location"]["path"].as_str().unwrap().ends_with(".rs"));
+        assert!(issue["location"]["lines"]["begin"].as_u64().unwrap() >= 1);
+        assert_eq!(issue["fingerprint"].as_str().unwrap().len(), 32);
+    }
+    assert!(report.iter().any(|i| i["check_name"] == "ARK-STOR-001"));
+
+    let fingerprints: std::collections::HashSet<&str> = report
+        .iter()
+        .map(|i| i["fingerprint"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        fingerprints.len(),
+        report.len(),
+        "fingerprints must be unique"
+    );
+
+    let again = Command::new(sorark_bin())
+        .args(["lint", example, "--format", "gitlab"])
+        .output()
+        .unwrap();
+    assert_eq!(again.stdout, output.stdout, "output must be deterministic");
+}
+
+#[test]
+fn cli_diff_gitlab_format_emits_code_quality_json() {
+    let v1_dir = workspace_root().join("examples/upgrade-v1");
+    let v2_dir = workspace_root().join("examples/upgrade-v2-broken");
+    let output = Command::new(sorark_bin())
+        .args([
+            "diff",
+            "--old",
+            v1_dir.to_str().unwrap(),
+            "--new",
+            v2_dir.to_str().unwrap(),
+            "--format",
+            "gitlab",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let report: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(!report.is_empty());
+    for issue in &report {
+        let rule = issue["check_name"].as_str().unwrap();
+        assert!(rule.starts_with("ARK-DIFF-"), "issue: {issue}");
+    }
+}

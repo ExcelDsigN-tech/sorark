@@ -10,12 +10,13 @@ use anyhow::{Context, Result, bail};
 use sorark_ast::{scan_rust_path, AstEngineError};
 use sorark_diff::compare_contract_modules;
 use sorark_ir::{
-    ContractModule, Diagnostic, Severity, SorarkConfig, builtin_rule_catalog,
+    ContractModule, Diagnostic, RuleCategory, Severity, SorarkConfig, builtin_rule_catalog,
     check_sep40_conformance, check_sep41_conformance, check_sep050_conformance,
     find_rule_descriptor,
 };
 use sorark_wasm::{inspect_wasm_bytes, inspect_wasm_file};
 use std::fmt::Write as _;
+use std::io::IsTerminal as _;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
@@ -30,6 +31,8 @@ struct LintOptions<'a> {
     verify_sep050: bool,
     suggest_patch: bool,
     extra_excludes: &'a [String],
+    output: Option<&'a Path>,
+    color: bool,
 }
 
 /// Options passed to `sorark diff`.
@@ -44,6 +47,8 @@ struct DiffOptions<'a> {
     repo_path: &'a Path,
     format: OutputFormat,
     min_severity: Option<Severity>,
+    output: Option<&'a Path>,
+    color: bool,
 }
 
 /// Dispatches the parsed [`Cli`] arguments to the selected subcommand handler.
@@ -76,6 +81,7 @@ pub fn execute(cli: Cli) -> Result<ExitCode> {
             sep050,
             suggest_patch,
             exclude,
+            output,
         } => run_lint(
             &LintOptions {
                 path: &path,
@@ -87,6 +93,8 @@ pub fn execute(cli: Cli) -> Result<ExitCode> {
                 verify_sep050: sep050,
                 suggest_patch,
                 extra_excludes: &exclude,
+                color: use_color(cli.no_color, output.as_deref()),
+                output: output.as_deref(),
             },
             &config,
             fail_on_severity.as_ref(),
@@ -102,6 +110,7 @@ pub fn execute(cli: Cli) -> Result<ExitCode> {
             path,
             format,
             min_severity,
+            output,
         } => run_diff(
             &DiffOptions {
                 old: old.as_deref(),
@@ -114,14 +123,28 @@ pub fn execute(cli: Cli) -> Result<ExitCode> {
                 repo_path: &path,
                 format,
                 min_severity,
+                color: use_color(cli.no_color, output.as_deref()),
+                output: output.as_deref(),
             },
             &config,
             fail_on_severity.as_ref(),
         ),
-        Commands::Inspect { wasm, format } => {
-            run_inspect(&wasm, format, &config, fail_on_severity.as_ref())
-        }
-        Commands::Rules { format, explain } => run_rules(format, explain.as_deref()),
+        Commands::Inspect {
+            wasm,
+            format,
+            output,
+        } => run_inspect(
+            &wasm,
+            format,
+            output.as_deref(),
+            &config,
+            fail_on_severity.as_ref(),
+        ),
+        Commands::Rules {
+            format,
+            explain,
+            category,
+        } => run_rules(format, explain.as_deref(), category),
         Commands::Init {
             output,
             force,
@@ -170,15 +193,16 @@ fn run_lint(
         diagnostics.retain(|d| d.severity >= min_sev);
     }
 
-    let rendered = render_diagnostics(&diagnostics, opts.format)?;
-    print!("{rendered}");
+    let mut rendered = render_diagnostics(&diagnostics, opts.format, opts.color)?;
 
     if opts.suggest_patch {
         let patch = generate_suggested_patches(&diagnostics);
         if !patch.is_empty() {
-            print!("\n{patch}");
+            rendered.push('\n');
+            rendered.push_str(&patch);
         }
     }
+    emit_report(&rendered, opts.output)?;
 
     Ok(exit_code_for_diagnostics_with_severity(
         &diagnostics,
@@ -257,8 +281,8 @@ fn run_diff(
         diff_report.diagnostics.retain(|d| d.severity >= min_sev);
     }
 
-    let rendered = render_diagnostics(&diff_report.diagnostics, opts.format)?;
-    print!("{rendered}");
+    let rendered = render_diagnostics(&diff_report.diagnostics, opts.format, opts.color)?;
+    emit_report(&rendered, opts.output)?;
     Ok(exit_code_for_diagnostics_with_severity(
         &diff_report.diagnostics,
         fail_on_severity,
@@ -378,12 +402,13 @@ fn extract_first_arg_from_set_snippet(snippet: &str) -> Option<&str> {
 fn run_inspect(
     wasm: &Path,
     format: OutputFormat,
+    output: Option<&Path>,
     config: &SorarkConfig,
     fail_on_severity: Option<&FailOnSeverity>,
 ) -> Result<ExitCode> {
     let report = inspect_wasm_file(wasm, config)?;
     let rendered = render_wasm_inspection(&report, format)?;
-    print!("{rendered}");
+    emit_report(&rendered, output)?;
     Ok(exit_code_for_diagnostics_with_severity(
         &report.diagnostics,
         fail_on_severity,
@@ -391,7 +416,11 @@ fn run_inspect(
 }
 
 /// Executes `sorark rules` to print the built-in SORARK rule catalog or explain a single rule.
-fn run_rules(format: OutputFormat, explain_rule_id: Option<&str>) -> Result<ExitCode> {
+fn run_rules(
+    format: OutputFormat,
+    explain_rule_id: Option<&str>,
+    category: Option<RuleCategory>,
+) -> Result<ExitCode> {
     if let Some(rule_id) = explain_rule_id {
         let Some(rule) = find_rule_descriptor(rule_id) else {
             bail!(
@@ -403,7 +432,10 @@ fn run_rules(format: OutputFormat, explain_rule_id: Option<&str>) -> Result<Exit
         return Ok(ExitCode::SUCCESS);
     }
 
-    let catalog = builtin_rule_catalog();
+    let mut catalog = builtin_rule_catalog();
+    if let Some(category) = category {
+        catalog.retain(|rule| rule.category == category);
+    }
     let rendered = render_rule_catalog(&catalog, format)?;
     print!("{rendered}");
     Ok(ExitCode::SUCCESS)
@@ -425,6 +457,32 @@ fn run_init(output: &Path, force: bool, profile: &InitProfile) -> Result<ExitCod
         .with_context(|| format!("Failed to write `{}`", output.display()))?;
     println!("Created SORARK configuration at `{}`", output.display());
     Ok(ExitCode::SUCCESS)
+}
+
+/// Decides whether text output should be colored: only when writing to standard output,
+/// that stream is a terminal, `--no-color` was not passed, and `NO_COLOR` is unset or empty
+/// (see <https://no-color.org>).
+fn use_color(no_color_flag: bool, output: Option<&Path>) -> bool {
+    let no_color_env = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
+    !no_color_flag && !no_color_env && output.is_none() && std::io::stdout().is_terminal()
+}
+
+/// Writes a rendered report to `output` (creating its parent directories) or, when
+/// `output` is `None`, to standard output.
+fn emit_report(rendered: &str, output: Option<&Path>) -> Result<()> {
+    let Some(path) = output else {
+        print!("{rendered}");
+        return Ok(());
+    };
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).with_context(|| {
+            format!("Failed to create output directory `{}`", parent.display())
+        })?;
+    }
+    std::fs::write(path, rendered)
+        .with_context(|| format!("Failed to write report to `{}`", path.display()))
 }
 
 /// Loads `sorark.toml` from `explicit_path`, or from `./sorark.toml` if present,

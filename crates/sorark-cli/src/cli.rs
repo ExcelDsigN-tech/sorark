@@ -2,7 +2,7 @@
 
 use crate::format::OutputFormat;
 use clap::{Parser, Subcommand};
-use sorark_ir::Severity;
+use sorark_ir::{RuleCategory, Severity};
 use std::path::PathBuf;
 
 /// Initialization profile controlling which `sorark.toml` template is emitted.
@@ -48,6 +48,11 @@ pub struct Cli {
     #[arg(long, global = true, value_enum)]
     pub fail_on_severity: Option<FailOnSeverity>,
 
+    /// Disable ANSI colors in text output. Colors are also disabled when the `NO_COLOR`
+    /// environment variable is set or standard output is not a terminal.
+    #[arg(long, global = true)]
+    pub no_color: bool,
+
     /// Subcommand to execute.
     #[command(subcommand)]
     pub command: Commands,
@@ -62,7 +67,7 @@ pub enum Commands {
         #[arg(default_value = ".")]
         path: PathBuf,
 
-        /// Output format (`text`, `json`, `sarif`, `markdown`, `github`).
+        /// Output format (`text`, `json`, `sarif`, `markdown`, `github`, `gitlab`).
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
 
@@ -92,6 +97,11 @@ pub enum Commands {
         /// Exclude paths matching any of these patterns from the scan (repeatable).
         #[arg(long, value_name = "PATTERN")]
         exclude: Vec<String>,
+
+        /// Write the report to this file instead of standard output (parent directories are created).
+        /// The exit code is unchanged.
+        #[arg(long, short = 'o', value_name = "PATH")]
+        output: Option<PathBuf>,
     },
 
     /// Check storage-layout (`ScMap`/`ScVec`) and ABI upgrade safety between two contract versions (`v1` vs `v2`).
@@ -128,13 +138,18 @@ pub enum Commands {
         #[arg(long, default_value = ".")]
         path: PathBuf,
 
-        /// Output format (`text`, `json`, `sarif`, `markdown`, `github`).
+        /// Output format (`text`, `json`, `sarif`, `markdown`, `github`, `gitlab`).
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
 
         /// Filter output to diagnostics at or above this severity (`info`, `warning`, `error`).
         #[arg(long)]
         min_severity: Option<Severity>,
+
+        /// Write the report to this file instead of standard output (parent directories are created).
+        /// The exit code is unchanged.
+        #[arg(long, short = 'o', value_name = "PATH")]
+        output: Option<PathBuf>,
     },
 
     /// Inspect a compiled Soroban `.wasm` binary's SEP-0048 XDR specification and ledger byte budget.
@@ -145,6 +160,11 @@ pub enum Commands {
         /// Output format (`text`, `json`, `markdown`).
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
+
+        /// Write the report to this file instead of standard output (parent directories are created).
+        /// The exit code is unchanged.
+        #[arg(long, short = 'o', value_name = "PATH")]
+        output: Option<PathBuf>,
     },
 
     /// List all built-in SORARK analysis rules, severities, and remediations (or explain a single rule).
@@ -156,6 +176,11 @@ pub enum Commands {
         /// Print a detailed explanation and vulnerable vs. remediated code examples for a rule ID (e.g. `ARK-STOR-001`).
         #[arg(long)]
         explain: Option<String>,
+
+        /// Only list rules in this category (`storage-safety`, `state-archival`, `upgrade-auth`,
+        /// `storage-compatibility`, `abi-compatibility`, `resource-budget`).
+        #[arg(long, value_name = "CATEGORY", conflicts_with = "explain")]
+        category: Option<RuleCategory>,
     },
 
     /// Create a documented `sorark.toml` configuration file in the target directory.
