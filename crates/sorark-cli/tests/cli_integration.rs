@@ -994,3 +994,48 @@ impl Token {
     assert_eq!(descriptor["defaultConfiguration"]["level"], "error");
 }
 
+#[test]
+fn cli_rules_explain_ark_foot_001_is_accurate() {
+    let output = Command::new(sorark_bin())
+        .args(["rules", "--explain", "ARK-FOOT-001"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("ARK-FOOT-001"), "stdout: {stdout}");
+    assert!(stdout.contains("4 KiB"), "stdout: {stdout}");
+}
+
+#[test]
+fn cli_rules_explain_ark_wasm_001_is_accurate() {
+    let output = Command::new(sorark_bin())
+        .args(["rules", "--explain", "ARK-WASM-001"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("ARK-WASM-001"), "stdout: {stdout}");
+    assert!(stdout.contains("recursive"), "stdout: {stdout}");
+}
+
+#[test]
+fn cli_lint_sarif_validates_footprint_rule_output() {
+    let example_dir = workspace_root().join("examples/vulnerable-vault");
+    let output = Command::new(sorark_bin())
+        .args(["lint", "--output-format", "sarif", example_dir.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let sarif: serde_json::Value = serde_json::from_str(&stdout).expect("Invalid SARIF JSON");
+    let results = sarif["runs"][0]["results"].as_array().unwrap();
+    assert!(!results.is_empty(), "SARIF should contain results");
+    for result in results {
+        assert!(result.get("ruleId").is_some(), "Missing ruleId in SARIF result");
+        assert!(result.get("level").is_some(), "Missing level in SARIF result");
+        assert!(result.get("message").is_some(), "Missing message in SARIF result");
+        if result["ruleId"].as_str().unwrap() == "ARK-FOOT-001" {
+            assert!(result.get("locations").is_some(), "Missing locations for ARK-FOOT-001");
+        }
+    }
+}
+

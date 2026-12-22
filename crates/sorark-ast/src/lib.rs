@@ -330,6 +330,81 @@ mod tests {
         );
     }
 
+    // #161: minimal vulnerable and fixed fixtures for ARK-WASM-001
+    #[test]
+    fn minimal_vulnerable_wasm_unbounded_recursion() {
+        let src = r#"
+            use soroban_sdk::contracttype;
+
+            #[contracttype]
+            pub struct Node {
+                child: Option<Box<Node>>,
+            }
+        "#;
+        let ctx = parse_single_source("recursive", "src/lib.rs", src).unwrap();
+        let diags = run_rules_on_context(&ctx, &SorarkConfig::default());
+        assert!(
+            diags.iter().any(|d| d.rule_id == "ARK-WASM-001"),
+            "Expected ARK-WASM-001 for unbounded recursive Node"
+        );
+    }
+
+    #[test]
+    fn minimal_fixed_wasm_bounded_recursion() {
+        let src = r#"
+            use soroban_sdk::contracttype;
+
+            #[contracttype]
+            pub struct BoundedNode {
+                depth: u32,
+                child: Option<Box<BoundedNode>>,
+            }
+        "#;
+        let ctx = parse_single_source("bounded", "src/lib.rs", src).unwrap();
+        let diags = run_rules_on_context(&ctx, &SorarkConfig::default());
+        assert!(
+            !diags.iter().any(|d| d.rule_id == "ARK-WASM-001"),
+            "Expected no ARK-WASM-001 for caller-bounded recursion"
+        );
+    }
+
+    // #155: minimal fixtures for ARK-FOOT-001 footprint validation
+    #[test]
+    fn minimal_vulnerable_footprint_oversized() {
+        let src = r#"
+            use soroban_sdk::contracttype;
+
+            #[contracttype]
+            pub struct Oversized {
+                data: [u8; 5000],
+            }
+        "#;
+        let ctx = parse_single_source("footprint", "src/lib.rs", src).unwrap();
+        let diags = run_rules_on_context(&ctx, &SorarkConfig::default());
+        assert!(
+            diags.iter().any(|d| d.rule_id == "ARK-FOOT-001"),
+            "Expected ARK-FOOT-001 for 5000-byte array"
+        );
+    }
+
+    #[test]
+    fn minimal_fixed_footprint_bounded() {
+        let src = r#"
+            use soroban_sdk::contracttype;
+
+            #[contracttype]
+            pub struct Bounded {
+                data: [u8; 2048],
+            }
+        "#;
+        let ctx = parse_single_source("bounded_fp", "src/lib.rs", src).unwrap();
+        let diags = run_rules_on_context(&ctx, &SorarkConfig::default());
+        assert!(
+            !diags.iter().any(|d| d.rule_id == "ARK-FOOT-001"),
+            "Expected no ARK-FOOT-001 for 2048-byte array"
+        );
+    }
+
     #[test]
     fn sep41_event_detection_supports_contractevent_structs_and_legacy_publishes() {
         use sorark_ir::check_sep41_conformance;
