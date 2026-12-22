@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/sorark-labs/sorark/actions/workflows/ci.yml/badge.svg)](https://github.com/sorark-labs/sorark/actions/workflows/ci.yml)
 [![Crates.io](https://img.shields.io/crates/v/sorark-cli.svg)](https://crates.io/crates/sorark-cli)
-[![Release v0.4.0](https://img.shields.io/github/v/release/sorark-labs/sorark?label=Release&color=brightgreen)](https://github.com/sorark-labs/sorark/releases/tag/v0.4.0)
+[![Release v0.5.0](https://img.shields.io/github/v/release/sorark-labs/sorark?label=Release&color=brightgreen)](https://github.com/sorark-labs/sorark/releases/tag/v0.5.0)
 [![Rust 1.87+ (2024 Edition)](https://img.shields.io/badge/Rust-1.87%2B_(2024_Edition)-orange.svg)](https://www.rust-lang.org/)
 [![Stellar Soroban SEP-0048](https://img.shields.io/badge/Stellar-Soroban_SEP--0048_XDR-blue.svg)](https://developers.stellar.org/)
 [![Drips Stellar Wave](https://img.shields.io/badge/Drips_Wave-Stellar_Ecosystem-7047EB.svg)](https://www.drips.network/wave/stellar)
@@ -84,21 +84,25 @@ sorark/
 │   │       ├── rule.rs             # DiffRule trait & default rule registry
 │   │       ├── report.rs           # DiffReport & compare_contract_modules
 │   │       └── rules/              # Isolated diff rules (struct_layout, enum_union, function_abi, ...)
-│   └── sorark-cli/                 # Command-Line Interface (`sorark`)
+│   ├── sorark-cli/                 # Command-Line Interface (`sorark`)
+│   │   └── src/
+│   │       ├── cli.rs              # Clap CLI definition (lint, diff, inspect, rules, init)
+│   │       ├── commands.rs         # Subcommand execution handlers & exit-code logic
+│   │       ├── rpc.rs              # On-chain Soroban RPC client (`diff --old-contract --network`)
+│   │       └── format/             # Formatters (text, json, sarif, markdown, github, gitlab, inspect)
+│   └── sorark-lsp/                 # Language Server (`sorark-lsp`) over stdio for editors
 │       └── src/
-│           ├── cli.rs              # Clap CLI definition (lint, diff, inspect, rules, init)
-│           ├── commands.rs         # Subcommand execution handlers & exit-code logic
-│           ├── rpc.rs              # On-chain Soroban RPC client (`diff --old-contract --network`)
-│           └── format/             # Output formatters (text, json, sarif v2.1.0, markdown, inspect)
-├── sorark-lsp/                     # Language Server (`sorark-lsp`) over stdio for editors
-│   └── src/
-│       ├── main.rs                 # Content-Length framed JSON-RPC stdio server loop
-│       ├── backend.rs              # initialize / didOpen / didChange / didSave dispatch
-│       └── convert.rs              # sorark_ir::Diagnostic -> LSP diagnostic conversion + tests
+│           ├── main.rs             # Content-Length framed JSON-RPC stdio server loop
+│           ├── backend.rs          # initialize / didOpen / didChange / didSave dispatch
+│           └── convert.rs          # sorark_ir::Diagnostic -> LSP diagnostic conversion + tests
+├── editors/vscode/                 # VS Code extension (lint-on-save, inspect webview, schema)
+├── schemas/sorark.toml.json        # JSON Schema for `sorark.toml` autocomplete & validation
 └── examples/                       # Real #![no_std] Soroban smart contracts (soroban-sdk v22)
     ├── vulnerable-vault/           # Deliberately exhibits storage bombs, missing TTL & open upgrade
     ├── upgrade-v1/                 # Production-safe baseline vault (passes --deny-warnings)
-    └── upgrade-v2-broken/          # Incompatible v2 upgrade candidate for `sorark diff`
+    ├── upgrade-v2-broken/          # Incompatible v2 upgrade candidate for `sorark diff`
+    ├── sep41-token/                # Complete SEP-41 compliant `#![no_std]` reference token
+    └── sep40-oracle/               # Complete SEP-40 compliant `#![no_std]` price feed oracle
 ```
 
 ---
@@ -238,19 +242,21 @@ warning[ARK-DIFF-003]: Breaking Public Contract Entrypoint Signature Change
 sorark [OPTIONS] <COMMAND>
 
 Global Options:
-  --config <PATH>    Path to an optional `sorark.toml` configuration file
-  --deny-warnings    Treat warning-level diagnostics as non-zero exit code failures
-  -h, --help         Print help
-  -V, --version      Print version
+  --config <PATH>            Path to an optional `sorark.toml` configuration file
+  --deny-warnings            Treat warning-level diagnostics as non-zero exit code failures
+  --fail-on-severity <SEV>   Exit non-zero on findings at or above `info`, `warning`, or `error`
+  --no-color                 Disable ANSI colors in text output (also honours `NO_COLOR`)
+  -h, --help                 Print help
+  -V, --version              Print version
 ```
 
 | Subcommand | Usage | Description |
 | :--- | :--- | :--- |
-| **`lint`** | `sorark lint [PATH] [--format <FMT>] [--rule <ID>] [--min-severity <SEV>] [--sep41] [--suggest-patch]` | Analyzes a Soroban Rust directory, `.rs` file, or compiled `.wasm` binary for storage-tier, TTL, resource-budget, SEP-41 conformance, and upgrade-auth hazards. |
-| **`diff`** | `sorark diff (--old <V1> --new <V2> \| --old-contract <C...> --network <NET> --new <V2> \| --old-rev <REF> --new-rev <REF>) [--format <FMT>] [--min-severity <SEV>] [--rpc-url <URL>]` | Compares `v1` and `v2` contracts (Rust source directories, git revisions, live on-chain bytecode fetched via Soroban RPC, or `.wasm` binaries) for `ScVal` storage layout corruption, event schema changes, and ABI breakages. |
-| **`inspect`** | `sorark inspect <WASM> [--format <FMT>]` | Decodes a `.wasm` binary's SEP-0048 `contractspecv0`, `contractenvmetav0`, and `contractmetav0` XDR sections and checks the 64 KiB ledger byte budget. |
-| **`rules`** | `sorark rules [--explain <RULE_ID>] [--format <FMT>]` | Lists all built-in analysis rules, categories, default severities, and remediations, or explains a specific rule with vulnerable vs. fixed code examples. |
-| **`init`** | `sorark init [--output <PATH>] [--force]` | Generates a documented `sorark.toml` configuration file in the project root. |
+| **`lint`** | `sorark lint [PATH] [--format <FMT>] [--rule <ID>] [--min-severity <SEV>] [--sep41] [--sep40] [--sep050] [--suggest-patch] [--exclude <PAT>] [-o <PATH>]` | Analyzes a Soroban Rust directory, `.rs` file, or compiled `.wasm` binary for storage-tier, TTL, resource-budget, SEP conformance, and upgrade-auth hazards. Supports `text`, `json`, `sarif`, `markdown`, `github`, and `gitlab` formats. |
+| **`diff`** | `sorark diff (--old <V1> --new <V2> \| --old-contract <C...> --network <NET> --new <V2> \| --old-rev <REF> --new-rev <REF>) [--format <FMT>] [--min-severity <SEV>] [--rpc-url <URL>] [-o <PATH>]` | Compares `v1` and `v2` contracts (Rust source directories, git revisions, live on-chain bytecode fetched via Soroban RPC, or `.wasm` binaries) for `ScVal` storage layout corruption, event schema changes, authorization regressions, and ABI breakages. |
+| **`inspect`** | `sorark inspect <WASM> [--format <FMT>] [-o <PATH>]` | Decodes a `.wasm` binary's SEP-0048 `contractspecv0`, `contractenvmetav0`, and `contractmetav0` XDR sections and checks the 64 KiB ledger byte budget (`text`, `json`, `markdown`). |
+| **`rules`** | `sorark rules [--explain <RULE_ID>] [--category <CAT>] [--format <FMT>]` | Lists all 33 built-in analysis rules (optionally filtered by category), or explains a specific rule with vulnerable vs. fixed code examples. |
+| **`init`** | `sorark init [--profile balanced\|strict] [--output <PATH>] [--force]` | Generates a documented `sorark.toml` configuration file (`balanced` or `strict` profile) in the project root. |
 
 ### Deterministic CI Exit Codes
 * **`0`**: Analysis completed cleanly with no blocking diagnostics.
@@ -265,7 +271,7 @@ Global Options:
 | :--- | :--- | :--- | :--- | :--- |
 | **`ARK-STOR-001`** | `storage-safety` | **Error** | `sorark-ast` | Unbounded collection (`Map`, `Vec`, `Bytes`, `String`) or transitive `#[contracttype]` struct stored in `env.storage().instance()` (64 KiB brick hazard). |
 | **`ARK-STOR-002`** | `state-archival` | **Warning** | `sorark-ast` | Entrypoint mutates `persistent()` or `instance()` storage without calling `extend_ttl` directly or via a local helper function. |
-| **`ARK-STOR-003`** | `storage-safety` | **Error** | `sorark-ast` | Security-critical state key (`Admin`, `Owner`, `Balance`, `Allowance`, `Nonce`, `Paused`, `Role`) written to ephemeral `temporary()` storage. |
+| **`ARK-STOR-003`** | `storage-safety` | **Error** | `sorark-ast` | Security-critical state key (`Admin`, `Owner`, `Balance`, `Allowance`, `Nonce`, `Paused`, `Role`, `Council`, `Treasury`) written to ephemeral `temporary()` storage. |
 | **`ARK-STOR-004`** | `state-archival` | **Error** | `sorark-ast` | Invalid `extend_ttl(threshold, extend_to)` bounds (`threshold > extend_to` host trap, `extend_to == 0`, or `> 3,110,400` Mainnet `max_entry_ttl`). |
 | **`ARK-STOR-005`** | `resource-budget` | **Warning** | `sorark-ast` | Redundant ledger lookup: `env.storage().<tier>().has(&k)` immediately followed by `.get(&k)` on the identical key. |
 | **`ARK-STOR-006`** | `resource-budget` | **Warning** | `sorark-ast` | Storage read, write, or TTL extension inside a `for`, `while`, or `loop` body (ledger footprint exhaustion hazard). |
@@ -273,11 +279,13 @@ Global Options:
 | **`ARK-UPG-001`** | `upgrade-auth` | **Error** | `sorark-ast` | `env.deployer().update_current_contract_wasm(...)` invoked without a dominating `require_auth()` check. |
 | **`ARK-UPG-002`** | `upgrade-auth` | **Info** | `sorark-ast` | Stateful contract defines administrative storage mutations but exposes no `update_current_contract_wasm` upgrade handler. |
 | **`ARK-FOOT-001`** | `resource-budget` | **Warning / Error** | `sorark-ast` | Fixed-size `#[contracttype]` struct/tuple serialized XDR footprint exceeds `struct_warn_xdr_bytes` (4 KiB default) or 64 KiB ledger entry ceiling. |
+| **`ARK-INIT-001`** | `upgrade-auth` | **Error** | `sorark-ast` | `initialize()` / `init()` entrypoint overwrites `instance()` or `persistent()` state without checking whether the contract is already initialized. |
 | **`ARK-UPG-003`** | `upgrade-auth` | **Warning** | `sorark-diff` | `v2` adds or modifies `__constructor` parameters relative to `v1` without exposing a `migrate` entrypoint. |
 | **`ARK-WASM-001`** | `resource-budget` | **Warning / Error** | `sorark-wasm` | Compiled `.wasm` binary exceeds ledger byte budget (48 KiB warning / 64 KiB error) or lacks SEP-0048 `contractspecv0` / `contractenvmetav0` sections. |
 | **`ARK-WASM-002`** | `resource-budget` | **Warning** | `sorark-wasm` | Compiled `.wasm` binary requests excessive initial linear memory pages (> 16 pages / 1 MiB) or exports > 64 symbols. |
 | **`ARK-WASM-003`** | `resource-budget` | **Warning** | `sorark-wasm` | IEEE-754 floating-point (`f32`/`f64`) instructions detected in compiled Soroban WASM code sections, introducing precision rounding bugs. |
 | **`ARK-WASM-004`** | `resource-budget` | **Warning** | `sorark-wasm` | Rust panic and source-path strings left in compiled `.wasm` data segments; strip symbols and optimize the release profile. |
+| **`ARK-WASM-005`** | `resource-budget` | **Warning** | `sorark-wasm` | Compiled `.wasm` binary imports more host functions than the configured `wasm_max_host_imports` budget (default: 128). |
 | **`ARK-CRYPTO-001`** | `storage-safety` | **Warning** | `sorark-ast` | Randomness derived from `env.ledger().timestamp()` or `env.ledger().sequence()` modulo arithmetic, which is predictable and validator-manipulable. |
 | **`ARK-EVT-001`** | `upgrade-auth` | **Info** | `sorark-ast` | Public privileged entrypoint (`upgrade`, `set_admin`, `transfer_admin`, `pause`, `unpause`, `set_owner`) mutates storage or upgrades WASM without publishing a contract event. |
 | **`ARK-XCALL-001`** | `storage-safety` | **Warning** | `sorark-ast` | Storage `set`/`update`/`remove` executed after an external contract call (`env.invoke_contract` or a `*Client` method) in the same function (CEI violation). |
@@ -285,6 +293,7 @@ Global Options:
 | **`ARK-ARITH-001`** | `storage-safety` | **Info** | `sorark-ast` | Unchecked `+`, `-`, `*` (or compound assignment) on `i128` / `u128` locals in public entrypoints; overflow traps with partially applied state. |
 | **`ARK-SEP-041`** | `abi-compatibility` | **Error / Warning** | `sorark-ir` | Contract fails to implement one or more required Stellar SEP-41 `TokenInterface` entrypoints (`--sep41`), or warns when the standard `transfer` / `approve` / `burn` token events are missing. |
 | **`ARK-SEP-040`** | `abi-compatibility` | **Error** | `sorark-ir` | Contract fails to implement the SEP-0040 price feed oracle interface (`base`, `assets`, `decimals`, `resolution`, `price`, `lastprice`) with conformant signatures (`--sep40`). |
+| **`ARK-SEP-050`** | `abi-compatibility` | **Error** | `sorark-ir` | Contract fails to implement all 11 required Stellar SEP-50 NFT interface entrypoints (`--sep050`). |
 | **`ARK-AUTH-003`** | `upgrade-auth` | **Error** | `sorark-ast` | Soroban Custom Account `__check_auth` takes a non-conformant parameter list (must be exactly `signature_payload`, `signatures`, `auth_contexts`) or omits cryptographic signature verification (`ed25519_verify`, `secp256r1_verify`, `secp256k1_recover`, BLS12-381), enabling full account takeover. |
 | **`ARK-DIFF-001`** | `storage-compatibility` | **Error** | `sorark-diff` | Incompatible `#[contracttype]` struct (`ScMap`) field removal/rename/type change or positional tuple struct (`ScVec`) mutation between `v1` and `v2`. |
 | **`ARK-DIFF-002`** | `storage-compatibility` | **Error** | `sorark-diff` | Incompatible `#[contracttype]` enum (`ScSpecUdtEnumV0`) discriminant shift or tagged union (`ScSpecUdtUnionV0`) `DataKey` payload mutation. |
@@ -306,19 +315,22 @@ sorark init
 
 ```toml
 # sorark.toml — SORARK Configuration for Stellar Soroban Smart Contracts
-fail_on_warnings = false
-min_persistent_ttl_ledgers = 17280      # ~1 day at 5s/ledger
-min_temp_ttl_ledgers = 16               # Stellar Mainnet minimum temporary TTL
-max_entry_ttl_ledgers = 3110400         # Stellar Mainnet maximum TTL (~180 days)
+min_persistent_ttl = 4096               # Mainnet minimum persistent TTL (~5.6 hours)
+min_temp_ttl = 16                       # Mainnet minimum temporary TTL (~80 seconds)
+max_entry_ttl = 3110400                 # Mainnet maximum TTL (~180 days)
 wasm_warn_bytes = 49152                 # 48 KiB warning threshold
 wasm_max_bytes = 65536                  # 64 KiB Stellar Mainnet ledger entry limit
+wasm_max_initial_memory_pages = 16      # 1 MiB initial linear memory budget
+wasm_max_exports = 64                   # Exported WASM symbol budget
+wasm_max_host_imports = 128             # Host-function import budget (ARK-WASM-005)
+struct_warn_xdr_bytes = 4096            # 4 KiB fixed-struct XDR footprint threshold
+fail_on_warnings = false
 disabled_rules = []
-exclude_paths = ["target", ".git", "node_modules"]
-sensitive_key_patterns = [
-    "admin", "owner", "governor", "pauser", "guardian",
-    "balance", "supply", "total_supply", "allowance",
-    "nonce", "initialized", "paused", "role", " council",
-]
+exclude_paths = ["target", ".git"]
+
+# Optional per-rule severity or enablement overrides:
+# [rules.ARK-STOR-002]
+# severity = "error"
 ```
 
 ### Inline Rule Suppressions
@@ -340,6 +352,7 @@ env.storage().persistent().set(&DataKey::Order(id), &order);
 | **`upgrade-v1`** | [`examples/upgrade-v1`](./examples/upgrade-v1) | Production-safe Soroban vault contract with proper `persistent()` per-user keys, helper-delegated `extend_ttl`, and authenticated admin upgrades. Passes `sorark --deny-warnings lint`. |
 | **`upgrade-v2-broken`** | [`examples/upgrade-v2-broken`](./examples/upgrade-v2-broken) | Candidate `v2` upgrade containing `ScMap` field renames, `DataKey` union payload mutations, shifted `#[contracterror]` codes, and altered entrypoint parameters for testing `sorark diff`. |
 | **`sep41-token`** | [`examples/sep41-token`](./examples/sep41-token) | Complete, production-safe Stellar SEP-41 compliant `#![no_std]` token contract implementing all 10 `TokenInterface` entrypoints with helper-delegated `extend_ttl` and admin-guarded upgrades. Passes `sorark --deny-warnings lint examples/sep41-token --sep41`. |
+| **`sep40-oracle`** | [`examples/sep40-oracle`](./examples/sep40-oracle) | Complete Stellar SEP-40 compliant `#![no_std]` price feed oracle contract implementing `base`, `assets`, `decimals`, `resolution`, `price`, and `lastprice`. |
 
 ---
 
@@ -389,7 +402,7 @@ A machine-readable JSON Schema for `sorark.toml` is published at [`schemas/sorar
 
 * **Internal Architecture:** Read [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) for a deep dive into the two-pass AST engine, SEP-0048 XDR decoder, and `ContractModule` intermediate representation.
 * **Ecosystem Benchmarks:** Read [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md) for real-world static analysis results and timing across all 36 official [`stellar/soroban-examples`](https://github.com/stellar/soroban-examples) contract workspaces.
-* **Roadmap:** Browse [`ROADMAP.md`](./ROADMAP.md) for completed releases (`v0.2.0` – `v0.4.0`) and upcoming milestones (`v0.5.0` – `v1.0.0`).
+* **Roadmap:** Browse [`ROADMAP.md`](./ROADMAP.md) for completed releases (`v0.2.0` – `v0.5.0`) and upcoming milestones (`v0.6.0` – `v1.0.0`).
 * **Contributing & Stellar Wave:** Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) for local setup, Rust 2024 coding standards, and step-by-step instructions on adding a new `AstRule` or `DiffRule` in its own isolated module. SORARK is an approved participant in the **[Drips Stellar Wave Program](https://www.drips.network/wave/stellar)**.
 
 ## License
