@@ -11,7 +11,7 @@
       "column": 1,
       "end_line": null,
       "file": "lib.rs",
-      "line": 5,
+      "line": 6,
       "snippet": null
     },
     "title": "Incompatible #[contracttype] Struct Storage Layout Mutation"

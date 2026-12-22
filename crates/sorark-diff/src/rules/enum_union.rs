@@ -240,27 +240,45 @@ mod tests {
         ));
 
         let diags = EnumAndUnionLayoutDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
-        assert_eq!(diags.len(), 2, "expected one diagnostic per shifted variant: {diags:#?}");
+        assert_eq!(
+            diags.len(),
+            2,
+            "expected one diagnostic per shifted variant: {diags:#?}"
+        );
         assert!(diags.iter().all(|d| d.rule_id == "ARK-DIFF-002"));
-        assert!(diags.iter().any(|d| d.contract_item.as_deref() == Some("Status::Active")));
-        assert!(diags.iter().any(|d| d.contract_item.as_deref() == Some("Status::Closed")));
-        assert!(diags.iter().all(|d| d.message.contains("changed integer discriminant")));
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.contract_item.as_deref() == Some("Status::Active"))
+        );
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.contract_item.as_deref() == Some("Status::Closed"))
+        );
+        assert!(
+            diags
+                .iter()
+                .all(|d| d.message.contains("changed integer discriminant"))
+        );
     }
 
     #[test]
     fn reports_removed_variant_and_discriminant_shift_together() {
         let mut v1 = module("v1");
-        v1.enums.push(unit_enum(
-            "Kind",
-            &[("A", 1), ("B", 2), ("C", 3)],
-        ));
+        v1.enums
+            .push(unit_enum("Kind", &[("A", 1), ("B", 2), ("C", 3)]));
 
         let mut v2 = module("v2");
         // B removed, C discriminant shifted.
         v2.enums.push(unit_enum("Kind", &[("A", 1), ("C", 99)]));
 
         let diags = EnumAndUnionLayoutDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
-        assert_eq!(diags.len(), 2, "expected removal + discriminant shift: {diags:#?}");
+        assert_eq!(
+            diags.len(),
+            2,
+            "expected removal + discriminant shift: {diags:#?}"
+        );
         assert!(diags.iter().any(|d| {
             d.contract_item.as_deref() == Some("Kind::B") && d.message.contains("was removed in v2")
         }));
@@ -286,7 +304,11 @@ mod tests {
         ));
 
         let diags = EnumAndUnionLayoutDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
-        assert_eq!(diags.len(), 1, "payload reorder must be reported: {diags:#?}");
+        assert_eq!(
+            diags.len(),
+            1,
+            "payload reorder must be reported: {diags:#?}"
+        );
         assert_eq!(diags[0].rule_id, "ARK-DIFF-002");
         assert_eq!(diags[0].contract_item.as_deref(), Some("DataKey::Position"));
         assert!(diags[0].message.contains("changed payload layout"));
@@ -332,7 +354,8 @@ mod tests {
     #[test]
     fn appending_enum_variant_with_new_discriminant_is_safe() {
         let mut v1 = module("v1");
-        v1.enums.push(unit_enum("Status", &[("Pending", 1), ("Active", 2)]));
+        v1.enums
+            .push(unit_enum("Status", &[("Pending", 1), ("Active", 2)]));
 
         let mut v2 = module("v2");
         v2.enums.push(unit_enum(
@@ -341,7 +364,10 @@ mod tests {
         ));
 
         let diags = EnumAndUnionLayoutDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
-        assert!(diags.is_empty(), "append-only enum variant must not trigger: {diags:#?}");
+        assert!(
+            diags.is_empty(),
+            "append-only enum variant must not trigger: {diags:#?}"
+        );
     }
 
     #[test]
@@ -363,17 +389,22 @@ mod tests {
         ));
 
         let diags = EnumAndUnionLayoutDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
-        assert!(diags.is_empty(), "append-only union case must not trigger: {diags:#?}");
+        assert!(
+            diags.is_empty(),
+            "append-only union case must not trigger: {diags:#?}"
+        );
     }
 
     #[test]
     fn reordering_variants_without_changing_name_or_discriminant_is_safe() {
         let mut v1 = module("v1");
-        v1.enums.push(unit_enum("Status", &[("Pending", 1), ("Active", 2)]));
+        v1.enums
+            .push(unit_enum("Status", &[("Pending", 1), ("Active", 2)]));
 
         let mut v2 = module("v2");
         // Source order differs, but names and discriminants are unchanged.
-        v2.enums.push(unit_enum("Status", &[("Active", 2), ("Pending", 1)]));
+        v2.enums
+            .push(unit_enum("Status", &[("Active", 2), ("Pending", 1)]));
 
         let diags = EnumAndUnionLayoutDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
         assert!(
@@ -387,19 +418,13 @@ mod tests {
         let mut v1 = module("v1");
         v1.unions.push(tagged_union(
             "DataKey",
-            &[
-                ("Admin", vec![]),
-                ("Balance", vec![TypeRef::Address]),
-            ],
+            &[("Admin", vec![]), ("Balance", vec![TypeRef::Address])],
         ));
 
         let mut v2 = module("v2");
         v2.unions.push(tagged_union(
             "DataKey",
-            &[
-                ("Balance", vec![TypeRef::Address]),
-                ("Admin", vec![]),
-            ],
+            &[("Balance", vec![TypeRef::Address]), ("Admin", vec![])],
         ));
 
         let diags = EnumAndUnionLayoutDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
@@ -428,20 +453,25 @@ mod tests {
     #[test]
     fn unchanged_enum_and_union_produce_no_diagnostics() {
         let mut v1 = module("v1");
-        v1.enums.push(unit_enum("Status", &[("Pending", 1), ("Active", 2)]));
+        v1.enums
+            .push(unit_enum("Status", &[("Pending", 1), ("Active", 2)]));
         v1.unions.push(tagged_union(
             "DataKey",
             &[("Admin", vec![]), ("Balance", vec![TypeRef::Address])],
         ));
 
         let mut v2 = module("v2");
-        v2.enums.push(unit_enum("Status", &[("Pending", 1), ("Active", 2)]));
+        v2.enums
+            .push(unit_enum("Status", &[("Pending", 1), ("Active", 2)]));
         v2.unions.push(tagged_union(
             "DataKey",
             &[("Admin", vec![]), ("Balance", vec![TypeRef::Address])],
         ));
 
         let diags = EnumAndUnionLayoutDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
-        assert!(diags.is_empty(), "identical layouts must not trigger: {diags:#?}");
+        assert!(
+            diags.is_empty(),
+            "identical layouts must not trigger: {diags:#?}"
+        );
     }
 }

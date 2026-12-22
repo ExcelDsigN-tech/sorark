@@ -13,8 +13,8 @@ pub mod rules;
 pub use report::{DiffReport, compare_contract_modules};
 pub use rule::{DiffRule, default_diff_rules};
 pub use rules::{
-    ConstructorMigrationDiffRule, EnumAndUnionLayoutDiffRule, ErrorEnumDiffRule,
-    AuthRegressionDiffRule, EventSchemaDiffRule, FunctionAbiDiffRule, ProtocolVersionDiffRule,
+    AuthRegressionDiffRule, ConstructorMigrationDiffRule, EnumAndUnionLayoutDiffRule,
+    ErrorEnumDiffRule, EventSchemaDiffRule, FunctionAbiDiffRule, ProtocolVersionDiffRule,
     StructLayoutDiffRule,
 };
 
@@ -488,11 +488,8 @@ severity = "info"
             default_report.diagnostics
         );
 
-        let config = SorarkConfig::from_toml_str(
-            r#"disabled_rules = ["ARK-DIFF-001"]"#,
-            "<test>",
-        )
-        .unwrap();
+        let config =
+            SorarkConfig::from_toml_str(r#"disabled_rules = ["ARK-DIFF-001"]"#, "<test>").unwrap();
         let suppressed = compare_contract_modules(&v1, &v2, &config);
         assert!(
             !suppressed

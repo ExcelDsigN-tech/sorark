@@ -7,7 +7,7 @@ use crate::format::{
 };
 use crate::rpc;
 use anyhow::{Context, Result, bail};
-use sorark_ast::{scan_rust_path, AstEngineError};
+use sorark_ast::{AstEngineError, scan_rust_path};
 use sorark_diff::compare_contract_modules;
 use sorark_ir::{
     ContractModule, Diagnostic, RuleCategory, Severity, SorarkConfig, builtin_rule_catalog,
@@ -242,37 +242,37 @@ fn run_diff(
         (old_mod, new_mod)
     } else {
         match (opts.old, opts.new, opts.old_rev, opts.new_rev) {
-        (Some(old_path), Some(new_path), None, None) => {
-            let old_mod = load_contract_module(old_path, config).with_context(|| {
-                format!(
-                    "Failed to load baseline (--old) contract `{}`",
-                    old_path.display()
-                )
-            })?;
-            let new_mod = load_contract_module(new_path, config).with_context(|| {
-                format!(
-                    "Failed to load candidate (--new) contract `{}`",
-                    new_path.display()
-                )
-            })?;
-            (old_mod, new_mod)
-        }
-        (None, None, Some(old_rev), Some(new_rev)) => {
-            let old_mod = load_contract_module_from_git_rev(opts.repo_path, old_rev, config)
-                .with_context(|| {
-                    format!("Failed to load baseline (--old-rev `{old_rev}`) from git")
+            (Some(old_path), Some(new_path), None, None) => {
+                let old_mod = load_contract_module(old_path, config).with_context(|| {
+                    format!(
+                        "Failed to load baseline (--old) contract `{}`",
+                        old_path.display()
+                    )
                 })?;
-            let new_mod = load_contract_module_from_git_rev(opts.repo_path, new_rev, config)
-                .with_context(|| {
-                    format!("Failed to load candidate (--new-rev `{new_rev}`) from git")
+                let new_mod = load_contract_module(new_path, config).with_context(|| {
+                    format!(
+                        "Failed to load candidate (--new) contract `{}`",
+                        new_path.display()
+                    )
                 })?;
-            (old_mod, new_mod)
-        }
-        _ => {
-            bail!(
-                "Specify either `--old <PATH> --new <PATH>`, `--old-contract <CONTRACT_ID> --network <NETWORK> --new <PATH>`, or `--old-rev <GIT_REF> --new-rev <GIT_REF> [--path <DIR>]`."
-            );
-        }
+                (old_mod, new_mod)
+            }
+            (None, None, Some(old_rev), Some(new_rev)) => {
+                let old_mod = load_contract_module_from_git_rev(opts.repo_path, old_rev, config)
+                    .with_context(|| {
+                        format!("Failed to load baseline (--old-rev `{old_rev}`) from git")
+                    })?;
+                let new_mod = load_contract_module_from_git_rev(opts.repo_path, new_rev, config)
+                    .with_context(|| {
+                        format!("Failed to load candidate (--new-rev `{new_rev}`) from git")
+                    })?;
+                (old_mod, new_mod)
+            }
+            _ => {
+                bail!(
+                    "Specify either `--old <PATH> --new <PATH>`, `--old-contract <CONTRACT_ID> --network <NETWORK> --new <PATH>`, or `--old-rev <GIT_REF> --new-rev <GIT_REF> [--path <DIR>]`."
+                );
+            }
         }
     };
 
@@ -477,9 +477,8 @@ fn emit_report(rendered: &str, output: Option<&Path>) -> Result<()> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
-        std::fs::create_dir_all(parent).with_context(|| {
-            format!("Failed to create output directory `{}`", parent.display())
-        })?;
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("Failed to create output directory `{}`", parent.display()))?;
     }
     std::fs::write(path, rendered)
         .with_context(|| format!("Failed to write report to `{}`", path.display()))

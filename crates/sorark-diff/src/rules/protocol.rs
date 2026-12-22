@@ -125,11 +125,24 @@ mod tests {
     #[test]
     fn passes_for_rust_source_inputs() {
         // ARK-DIFF-005 only applies to WASM binaries; Rust source modules produce no diagnostic.
-        let v1 = ContractModule::new("v1", SourceOrigin::RustSource { path: "v1/lib.rs".to_string() });
-        let v2 = ContractModule::new("v2", SourceOrigin::RustSource { path: "v2/lib.rs".to_string() });
+        let v1 = ContractModule::new(
+            "v1",
+            SourceOrigin::RustSource {
+                path: "v1/lib.rs".to_string(),
+            },
+        );
+        let v2 = ContractModule::new(
+            "v2",
+            SourceOrigin::RustSource {
+                path: "v2/lib.rs".to_string(),
+            },
+        );
 
         let diags = ProtocolVersionDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
-        assert!(diags.is_empty(), "expected no diagnostics for Rust source inputs, got: {diags:#?}");
+        assert!(
+            diags.is_empty(),
+            "expected no diagnostics for Rust source inputs, got: {diags:#?}"
+        );
     }
 
     // --- edge cases / false-positive guards (issues #214, #216) ---
@@ -138,7 +151,7 @@ mod tests {
         name: &str,
         path: &str,
         protocol: Option<u32>,
-        pre_release_version: Option<u64>,
+        pre_release_version: Option<u32>,
         rs_soroban_env_version: Option<String>,
         rustc_version: Option<String>,
     ) -> ContractModule {
@@ -161,7 +174,11 @@ mod tests {
         let v2 = wasm_module("contract_v2", 22); // advance
 
         let diags = ProtocolVersionDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
-        assert_eq!(diags.len(), 1, "expected exactly one diagnostic, got: {diags:#?}");
+        assert_eq!(
+            diags.len(),
+            1,
+            "expected exactly one diagnostic, got: {diags:#?}"
+        );
         let d = &diags[0];
         assert_eq!(d.rule_id, "ARK-DIFF-005");
         assert_eq!(d.severity, sorark_ir::Severity::Info);
@@ -204,7 +221,10 @@ mod tests {
         let v2 = wasm_module("contract_v2", 21);
 
         let diags = ProtocolVersionDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
-        assert!(diags.is_empty(), "missing old protocol version must not trigger: {diags:#?}");
+        assert!(
+            diags.is_empty(),
+            "missing old protocol version must not trigger: {diags:#?}"
+        );
     }
 
     #[test]
@@ -213,7 +233,10 @@ mod tests {
         let v2 = wasm_module_full("contract_v2", "v2.wasm", None, None, None, None);
 
         let diags = ProtocolVersionDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
-        assert!(diags.is_empty(), "missing new protocol version must not trigger: {diags:#?}");
+        assert!(
+            diags.is_empty(),
+            "missing new protocol version must not trigger: {diags:#?}"
+        );
     }
 
     #[test]
@@ -226,10 +249,18 @@ mod tests {
             },
         );
 
-        let diags_old_wasm = ProtocolVersionDiffRule.check_diff(&wasm, &rust, &SorarkConfig::default());
-        let diags_new_wasm = ProtocolVersionDiffRule.check_diff(&rust, &wasm, &SorarkConfig::default());
-        assert!(diags_old_wasm.is_empty(), "mixed wasm/rust input must not trigger: {diags_old_wasm:#?}");
-        assert!(diags_new_wasm.is_empty(), "mixed rust/wasm input must not trigger: {diags_new_wasm:#?}");
+        let diags_old_wasm =
+            ProtocolVersionDiffRule.check_diff(&wasm, &rust, &SorarkConfig::default());
+        let diags_new_wasm =
+            ProtocolVersionDiffRule.check_diff(&rust, &wasm, &SorarkConfig::default());
+        assert!(
+            diags_old_wasm.is_empty(),
+            "mixed wasm/rust input must not trigger: {diags_old_wasm:#?}"
+        );
+        assert!(
+            diags_new_wasm.is_empty(),
+            "mixed rust/wasm input must not trigger: {diags_new_wasm:#?}"
+        );
     }
 
     #[test]

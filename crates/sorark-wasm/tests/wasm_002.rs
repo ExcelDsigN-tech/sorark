@@ -9,7 +9,9 @@ fn leb(mut value: u32) -> Vec<u8> {
         let byte = (value & 0x7f) as u8;
         value >>= 7;
         out.push(if value == 0 { byte } else { byte | 0x80 });
-        if value == 0 { return out; }
+        if value == 0 {
+            return out;
+        }
     }
 }
 
@@ -49,8 +51,11 @@ fn fixture(imported: Option<u32>, defined: &[u32], exports: usize) -> Vec<u8> {
 
 fn rule_count(wasm: &[u8], config: &SorarkConfig) -> usize {
     inspect_wasm_bytes("fixture", "fixture.wasm", wasm, config)
-        .unwrap().diagnostics.iter()
-        .filter(|d| d.rule_id == "ARK-WASM-002").count()
+        .unwrap()
+        .diagnostics
+        .iter()
+        .filter(|d| d.rule_id == "ARK-WASM-002")
+        .count()
 }
 
 #[test]
@@ -83,9 +88,11 @@ fn no_memory_and_maximum_only_do_not_trigger_initial_memory_warning() {
 #[test]
 fn configurable_thresholds_and_disabled_rule_are_honoured() {
     let wasm = fixture(None, &[5], 2);
-    let mut cfg = SorarkConfig::default();
-    cfg.wasm_max_initial_memory_pages = 4;
-    cfg.wasm_max_exports = 1;
+    let mut cfg = SorarkConfig {
+        wasm_max_initial_memory_pages: 4,
+        wasm_max_exports: 1,
+        ..Default::default()
+    };
     assert_eq!(rule_count(&wasm, &cfg), 2);
     cfg.wasm_max_initial_memory_pages = 5;
     cfg.wasm_max_exports = 2;
@@ -106,4 +113,3 @@ fn large_memory64_page_values_do_not_overflow_diagnostic() {
     section(&mut wasm, 5, &body);
     assert_eq!(rule_count(&wasm, &SorarkConfig::default()), 1);
 }
-

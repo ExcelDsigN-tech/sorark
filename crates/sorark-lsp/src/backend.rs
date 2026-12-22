@@ -81,9 +81,7 @@ pub fn handle_message(store: &mut DocumentStore, message: &Value) -> Option<(Val
         "shutdown" => Some((respond(id, Value::Null), true)),
         "exit" => Some((Value::Null, false)),
         "textDocument/didOpen" => {
-            let Some(uri) = document_uri(message, &["textDocument", "uri"]) else {
-                return None;
-            };
+            let uri = document_uri(message, &["textDocument", "uri"])?;
             let text = pointer(message, &["textDocument", "text"])
                 .and_then(Value::as_str)
                 .map(str::to_string);
@@ -93,9 +91,7 @@ pub fn handle_message(store: &mut DocumentStore, message: &Value) -> Option<(Val
             Some((publish_for(store, &uri), true))
         }
         "textDocument/didChange" => {
-            let Some(uri) = document_uri(message, &["textDocument", "uri"]) else {
-                return None;
-            };
+            let uri = document_uri(message, &["textDocument", "uri"])?;
             let changes: Vec<Value> = pointer(message, &["contentChanges"])
                 .and_then(Value::as_array)
                 .cloned()
@@ -104,9 +100,7 @@ pub fn handle_message(store: &mut DocumentStore, message: &Value) -> Option<(Val
             Some((publish_for(store, &uri), true))
         }
         "textDocument/didSave" => {
-            let Some(uri) = document_uri(message, &["textDocument", "uri"]) else {
-                return None;
-            };
+            let uri = document_uri(message, &["textDocument", "uri"])?;
             if let Some(text) = message.get("text").and_then(Value::as_str) {
                 store.set(&uri, text.to_string());
             }
@@ -205,9 +199,11 @@ mod tests {
         assert!(keep_running);
         assert_eq!(message["method"], "textDocument/publishDiagnostics");
         assert_eq!(message["params"]["uri"], "file:///src/lib.rs");
-        assert!(message["params"]["diagnostics"]
-            .as_array()
-            .is_some_and(|d| !d.is_empty()));
+        assert!(
+            message["params"]["diagnostics"]
+                .as_array()
+                .is_some_and(|d| !d.is_empty())
+        );
 
         let change = json!({
             "jsonrpc": "2.0",
@@ -218,7 +214,10 @@ mod tests {
             }
         });
         let (message, _) = handle_message(&mut store, &change).unwrap();
-        assert_eq!(message["params"]["diagnostics"].as_array().unwrap().len(), 0);
+        assert_eq!(
+            message["params"]["diagnostics"].as_array().unwrap().len(),
+            0
+        );
 
         let save = json!({
             "jsonrpc": "2.0",

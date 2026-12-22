@@ -114,9 +114,7 @@ fn extract_first_arg_from_set_snippet(snippet: &str) -> Option<&str> {
     let after_open = &snippet[marker_pos..];
     let open_paren = after_open.find('(')?;
     let args_slice = &after_open[open_paren + 1..];
-    let end = args_slice
-        .find(',')
-        .or_else(|| args_slice.find(')'))?;
+    let end = args_slice.find(',').or_else(|| args_slice.find(')'))?;
     Some(args_slice[..end].trim())
 }
 
@@ -275,7 +273,11 @@ mod tests {
     fn quick_fixes_for_ark_stor002_returns_two_fixes() {
         let diag = stor002_diag("&key", false);
         let fixes = quick_fixes_for(&diag);
-        assert_eq!(fixes.len(), 2, "ARK-STOR-002 should have extend_ttl + ignore");
+        assert_eq!(
+            fixes.len(),
+            2,
+            "ARK-STOR-002 should have extend_ttl + ignore"
+        );
         assert!(fixes.iter().any(|f| f.new_text.contains("extend_ttl")));
         assert!(fixes.iter().any(|f| f.new_text.contains("sorark-ignore")));
     }

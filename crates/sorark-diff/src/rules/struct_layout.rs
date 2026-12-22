@@ -254,7 +254,7 @@ mod tests {
                 .map(|(i, (n, ty))| StructFieldSpec {
                     name: (*n).to_string(),
                     ty: ty.clone(),
-                    line: Some((i as u32) + 10),
+                    line: Some(i + 10),
                 })
                 .collect(),
             file: Some("lib.rs".to_string()),
@@ -298,15 +298,22 @@ mod tests {
             "expected ARK-DIFF-001 for incompatible struct layout mutation, got: {diags:#?}"
         );
         assert!(
-            diags.iter().any(|d| d.message.contains("collateral") && d.message.contains("removed or renamed")),
+            diags
+                .iter()
+                .any(|d| d.message.contains("collateral")
+                    && d.message.contains("removed or renamed")),
             "expected removed/renamed field diagnostic, got: {diags:#?}"
         );
         assert!(
-            diags.iter().any(|d| d.message.contains("owner") && d.message.contains("changed type")),
+            diags
+                .iter()
+                .any(|d| d.message.contains("owner") && d.message.contains("changed type")),
             "expected type-change diagnostic, got: {diags:#?}"
         );
         assert!(
-            diags.iter().any(|d| d.message.contains("bonus") && d.message.contains("added new field")),
+            diags
+                .iter()
+                .any(|d| d.message.contains("bonus") && d.message.contains("added new field")),
             "expected added-field diagnostic, got: {diags:#?}"
         );
     }

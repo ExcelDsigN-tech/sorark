@@ -51,14 +51,12 @@ pub fn resolve_network(network: &str, rpc_url: Option<&str>) -> SorobanNetwork {
     }
 }
 
-const STRKEY_CONTRACT_VERSION: u8 = 14;
+const STRKEY_CONTRACT_VERSION: u8 = 2 << 3;
 
 /// Validates a Stellar StrKey `C...` contract ID (length, prefix, charset).
 pub fn validate_contract_id(contract_id: &str) -> Result<()> {
     if !contract_id.starts_with('C') {
-        bail!(
-            "Invalid Stellar contract ID `{contract_id}`: StrKey contract IDs start with `C`."
-        );
+        bail!("Invalid Stellar contract ID `{contract_id}`: StrKey contract IDs start with `C`.");
     }
     if contract_id.len() != 56 {
         bail!(
@@ -66,7 +64,10 @@ pub fn validate_contract_id(contract_id: &str) -> Result<()> {
             contract_id.len()
         );
     }
-    if !contract_id.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()) {
+    if !contract_id
+        .bytes()
+        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+    {
         bail!(
             "Invalid Stellar contract ID `{contract_id}`: StrKey uses the uppercase base32 alphabet only."
         );
@@ -78,9 +79,13 @@ pub fn validate_contract_id(contract_id: &str) -> Result<()> {
 
 /// Decodes a StrKey `C...` contract ID into its raw 32-byte contract hash.
 pub fn decode_contract_id(contract_id: &str) -> Result<[u8; 32]> {
-    let raw = base32_decode(contract_id).context("Failed to base32-decode the StrKey contract ID")?;
+    let raw =
+        base32_decode(contract_id).context("Failed to base32-decode the StrKey contract ID")?;
     if raw.len() != 35 {
-        bail!("StrKey contract ID must decode to 35 bytes, found {}", raw.len());
+        bail!(
+            "StrKey contract ID must decode to 35 bytes, found {}",
+            raw.len()
+        );
     }
     if raw[0] != STRKEY_CONTRACT_VERSION {
         bail!(
@@ -214,7 +219,10 @@ fn rpc_call(rpc_url: &str, body: &Value) -> Result<Value> {
     if let Some(error) = value.get("error") {
         bail!(
             "Soroban RPC error: {}",
-            error.get("message").and_then(Value::as_str).unwrap_or("unknown")
+            error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
         );
     }
     Ok(value)
@@ -227,17 +235,19 @@ fn extract_wasm_hash_from_instance_entry(entry_xdr: &str) -> Result<[u8; 32]> {
         .context("Failed to XDR-decode the contract instance LedgerEntry")?;
     match entry.data {
         LedgerEntryData::ContractData(ContractDataEntry {
-            val: ScVal::ContractInstance(ScContractInstance {
-                executable: ContractExecutable::Wasm(Hash(hash)),
-                ..
-            }),
+            val:
+                ScVal::ContractInstance(ScContractInstance {
+                    executable: ContractExecutable::Wasm(Hash(hash)),
+                    ..
+                }),
             ..
         }) => Ok(hash),
         LedgerEntryData::ContractData(ContractDataEntry {
-            val: ScVal::ContractInstance(ScContractInstance {
-                executable: ContractExecutable::StellarAsset,
-                ..
-            }),
+            val:
+                ScVal::ContractInstance(ScContractInstance {
+                    executable: ContractExecutable::StellarAsset,
+                    ..
+                }),
             ..
         }) => bail!("Contract is a wrapped Stellar asset, not a WASM contract."),
         _ => bail!("Instance ledger entry does not carry a contract executable."),
@@ -256,7 +266,8 @@ fn extract_wasm_bytes_from_code_entry(entry_xdr: &str) -> Result<Vec<u8>> {
 }
 
 const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-const BASE64_ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const BASE64_ALPHABET: &[u8; 64] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// RFC 4648 base32 encoding (no padding), as used by Stellar StrKey.
 fn base32_encode(data: &[u8]) -> String {
@@ -271,6 +282,9 @@ fn base32_encode(data: &[u8]) -> String {
             out.push(BASE32_ALPHABET[((buffer >> bits) & 0x1f) as usize] as char);
         }
     }
+    if bits > 0 {
+        out.push(BASE32_ALPHABET[((buffer << (5 - bits)) & 0x1f) as usize] as char);
+    }
     out
 }
 
@@ -283,7 +297,8 @@ fn base32_decode(text: &str) -> Result<Vec<u8>> {
         let value = BASE32_ALPHABET
             .iter()
             .position(|&a| a == ch)
-            .with_context(|| format!("Invalid base32 character `{}`", ch as char))? as u32;
+            .with_context(|| format!("Invalid base32 character `{}`", ch as char))?
+            as u32;
         buffer = (buffer << 5) | value;
         bits += 5;
         if bits >= 8 {
@@ -348,10 +363,10 @@ fn base64_decode(text: &str) -> Result<Vec<u8>> {
         let mid = (n >> 8) as u8;
         let low = n as u8;
         out.push(full);
-        if pad >= 2 {
+        if pad >= 3 {
             out.push(mid);
         }
-        if pad >= 3 {
+        if pad >= 4 {
             out.push(low);
         }
     }
@@ -390,7 +405,10 @@ mod tests {
 
     #[test]
     fn rejects_malformed_contract_ids() {
-        assert!(validate_contract_id("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").is_err());
+        assert!(
+            validate_contract_id("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+                .is_err()
+        );
         assert!(validate_contract_id("C123").is_err());
         // Correct length and charset but a corrupted checksum.
         let mut id = encode_contract_id(&[9u8; 32]).into_bytes();
@@ -480,8 +498,7 @@ mod tests {
             "https://soroban-testnet.stellar.org"
         );
         assert_eq!(
-            resolve_network("mainnet", Some("https://custom-rpc.example.com"))
-                .rpc_url(),
+            resolve_network("mainnet", Some("https://custom-rpc.example.com")).rpc_url(),
             "https://custom-rpc.example.com"
         );
     }

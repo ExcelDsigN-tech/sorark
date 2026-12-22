@@ -35,8 +35,10 @@ fn run_server(store: Arc<Mutex<DocumentStore>>) -> std::io::Result<()> {
         let Ok(message) = serde_json::from_slice::<serde_json::Value>(&body) else {
             continue;
         };
-        let Some((outbound, keep_running)) =
-            store.lock().ok().and_then(|mut s| handle_message(&mut s, &message))
+        let Some((outbound, keep_running)) = store
+            .lock()
+            .ok()
+            .and_then(|mut s| handle_message(&mut s, &message))
         else {
             continue;
         };
@@ -126,7 +128,11 @@ mod tests {
     #[test]
     fn write_message_emits_content_length_headers() {
         let mut buffer: Vec<u8> = Vec::new();
-        write_message(&mut buffer, &json!({ "jsonrpc": "2.0", "id": 7, "result": {} })).unwrap();
+        write_message(
+            &mut buffer,
+            &json!({ "jsonrpc": "2.0", "id": 7, "result": {} }),
+        )
+        .unwrap();
         let text = String::from_utf8(buffer).unwrap();
         assert!(text.starts_with("Content-Length: "));
         assert!(text.contains("\r\n\r\n"));

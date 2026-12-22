@@ -110,7 +110,8 @@ fn record_imports(
             wasmparser::Imports::Compact1 { module, items } => {
                 for item in items {
                     let item = item.map_err(|err| WasmEngineError::WasmParse {
-                        path: path_label.to_string(), message: err.to_string(),
+                        path: path_label.to_string(),
+                        message: err.to_string(),
                     })?;
                     record(module, item.name, item.ty);
                 }
@@ -118,7 +119,8 @@ fn record_imports(
             wasmparser::Imports::Compact2 { module, ty, names } => {
                 for name in names {
                     let name = name.map_err(|err| WasmEngineError::WasmParse {
-                        path: path_label.to_string(), message: err.to_string(),
+                        path: path_label.to_string(),
+                        message: err.to_string(),
                     })?;
                     record(module, name, ty);
                 }
@@ -167,7 +169,10 @@ fn record_memory(
 // imported or defined. Preserve its corresponding maximum rather than allowing
 // a later smaller memory to hide an earlier declaration.
 fn record_memory_type(metrics: &mut WasmMetrics, memory: wasmparser::MemoryType) {
-    if metrics.initial_memory_pages.is_none_or(|current| memory.initial > current) {
+    if metrics
+        .initial_memory_pages
+        .is_none_or(|current| memory.initial > current)
+    {
         metrics.initial_memory_pages = Some(memory.initial);
         metrics.max_memory_pages = memory.maximum;
     }

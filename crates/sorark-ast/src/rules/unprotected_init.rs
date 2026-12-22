@@ -67,7 +67,7 @@ impl AstRule for UnprotectedInitializeRule {
                     .help("Add an initialization guard: check `env.storage().instance().has(&DataKey::Admin)` or `env.storage().instance().get(&DataKey::Admin)` and panic if already set, or use a dedicated `is_initialized` flag.")
                     .span(
                         SourceSpan::new(&func.file, func.line, func.column)
-                            .with_snippet(&extract_function_signature(&func.name)),
+                            .with_snippet(extract_function_signature(&func.name)),
                     )
                     .contract_item(&func.name)
                     .build(),

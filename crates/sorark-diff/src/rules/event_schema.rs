@@ -115,10 +115,17 @@ impl EventSchemaDiffRule {
 mod tests {
     use super::EventSchemaDiffRule;
     use crate::rule::DiffRule;
-    use sorark_ir::{ContractModule, EventParamSpec, EventSpec, SorarkConfig, SourceOrigin, TypeRef};
+    use sorark_ir::{
+        ContractModule, EventParamSpec, EventSpec, SorarkConfig, SourceOrigin, TypeRef,
+    };
 
     fn rs_module(name: &str) -> ContractModule {
-        ContractModule::new(name, SourceOrigin::RustSource { path: format!("{name}/lib.rs") })
+        ContractModule::new(
+            name,
+            SourceOrigin::RustSource {
+                path: format!("{name}/lib.rs"),
+            },
+        )
     }
 
     fn transfer_event(is_topic: bool) -> EventSpec {
@@ -126,8 +133,16 @@ mod tests {
             name: "TransferEvent".to_string(),
             prefix_topics: vec!["transfer".to_string()],
             params: vec![
-                EventParamSpec { name: "from".to_string(), ty: TypeRef::Address, is_topic },
-                EventParamSpec { name: "amount".to_string(), ty: TypeRef::I128, is_topic: false },
+                EventParamSpec {
+                    name: "from".to_string(),
+                    ty: TypeRef::Address,
+                    is_topic,
+                },
+                EventParamSpec {
+                    name: "amount".to_string(),
+                    ty: TypeRef::I128,
+                    is_topic: false,
+                },
             ],
             file: Some("lib.rs".to_string()),
             line: Some(5),
@@ -197,7 +212,11 @@ mod tests {
         v1.events.push(EventSpec {
             name: "MintEvent".to_string(),
             prefix_topics: vec!["mint".to_string()],
-            params: vec![EventParamSpec { name: "amount".to_string(), ty: TypeRef::I128, is_topic: false }],
+            params: vec![EventParamSpec {
+                name: "amount".to_string(),
+                ty: TypeRef::I128,
+                is_topic: false,
+            }],
             file: None,
             line: None,
         });
@@ -205,7 +224,11 @@ mod tests {
         v2.events.push(EventSpec {
             name: "MintEvent".to_string(),
             prefix_topics: vec!["mint".to_string()],
-            params: vec![EventParamSpec { name: "amount".to_string(), ty: TypeRef::U128, is_topic: false }],
+            params: vec![EventParamSpec {
+                name: "amount".to_string(),
+                ty: TypeRef::U128,
+                is_topic: false,
+            }],
             file: None,
             line: None,
         });
@@ -244,6 +267,9 @@ mod tests {
         let v2 = rs_module("token_v2");
 
         let diags = EventSchemaDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
-        assert!(diags.is_empty(), "expected no diagnostics for empty event lists, got: {diags:#?}");
+        assert!(
+            diags.is_empty(),
+            "expected no diagnostics for empty event lists, got: {diags:#?}"
+        );
     }
 }

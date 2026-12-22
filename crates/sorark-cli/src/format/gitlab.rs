@@ -103,14 +103,10 @@ mod tests {
     use sorark_ir::{Diagnostic, RuleCategory, Severity, SourceSpan};
 
     fn diagnostic(rule: &str, severity: Severity, span: Option<SourceSpan>) -> Diagnostic {
-        let builder = Diagnostic::builder(
-            rule,
-            "Example Title",
-            RuleCategory::StorageSafety,
-            severity,
-        )
-        .message("Example message.")
-        .help("Example help.");
+        let builder =
+            Diagnostic::builder(rule, "Example Title", RuleCategory::StorageSafety, severity)
+                .message("Example message.")
+                .help("Example help.");
         match span {
             Some(span) => builder.span(span).build(),
             None => builder.build(),
@@ -140,7 +136,13 @@ mod tests {
         keys.sort_unstable();
         assert_eq!(
             keys,
-            ["check_name", "description", "fingerprint", "location", "severity"]
+            [
+                "check_name",
+                "description",
+                "fingerprint",
+                "location",
+                "severity"
+            ]
         );
         assert_eq!(issue["check_name"], "ARK-STOR-001");
         assert_eq!(issue["description"], "Example Title: Example message.");

@@ -169,10 +169,7 @@ mod tests {
     #[test]
     fn rule_category_round_trips_through_from_str() {
         for category in RuleCategory::ALL {
-            assert_eq!(
-                category.as_str().parse::<RuleCategory>(),
-                Ok(category)
-            );
+            assert_eq!(category.as_str().parse::<RuleCategory>(), Ok(category));
         }
         assert_eq!(
             " State_Archival ".parse::<RuleCategory>(),

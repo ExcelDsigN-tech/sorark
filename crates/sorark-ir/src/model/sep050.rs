@@ -60,18 +60,12 @@ fn required_sep050_entrypoints() -> Vec<Sep050Entrypoint> {
         },
         Sep050Entrypoint {
             name: "set_approval_for_all",
-            params: &[
-                ("operator", TypeRef::Address),
-                ("approved", TypeRef::Bool),
-            ],
+            params: &[("operator", TypeRef::Address), ("approved", TypeRef::Bool)],
             return_type: TypeRef::Void,
         },
         Sep050Entrypoint {
             name: "is_approved_for_all",
-            params: &[
-                ("owner", TypeRef::Address),
-                ("operator", TypeRef::Address),
-            ],
+            params: &[("owner", TypeRef::Address), ("operator", TypeRef::Address)],
             return_type: TypeRef::Bool,
         },
         Sep050Entrypoint {
@@ -121,8 +115,7 @@ pub fn check_sep050_conformance(module: &ContractModule, config: &SorarkConfig) 
             continue;
         };
 
-        let expected_param_types: Vec<&TypeRef> =
-            expected.params.iter().map(|(_, t)| t).collect();
+        let expected_param_types: Vec<&TypeRef> = expected.params.iter().map(|(_, t)| t).collect();
         let actual_param_types = actual.param_types();
 
         if actual_param_types != expected_param_types || actual.return_type != expected.return_type

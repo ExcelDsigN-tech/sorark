@@ -122,7 +122,7 @@ mod tests {
             Severity::Error
         );
         assert!(find_rule_descriptor("ARK-STOR-005").is_some());
-        assert_eq!(builtin_rule_catalog().len(), 31);
+        assert_eq!(builtin_rule_catalog().len(), 33);
     }
 
     #[test]
@@ -185,7 +185,7 @@ mod tests {
         });
 
         let diags = check_sep41_conformance(&module, &SorarkConfig::default());
-        assert_eq!(diags.len(), 10);
+        assert_eq!(diags.len(), 13);
         assert!(diags.iter().all(|d| d.rule_id == "ARK-SEP-041"));
         assert!(diags.iter().any(|d| {
             d.message
@@ -205,7 +205,18 @@ mod tests {
             },
         );
         // Add minimal correct SEP-41 functions so only event diagnostics fire.
-        for name in &["allowance","approve","balance","transfer","transfer_from","burn","burn_from","decimals","name","symbol"] {
+        for name in &[
+            "allowance",
+            "approve",
+            "balance",
+            "transfer",
+            "transfer_from",
+            "burn",
+            "burn_from",
+            "decimals",
+            "name",
+            "symbol",
+        ] {
             module.functions.push(FunctionSpec {
                 name: name.to_string(),
                 params: vec![],
@@ -217,8 +228,15 @@ mod tests {
         }
 
         let diags = check_sep41_conformance(&module, &SorarkConfig::default());
-        let event_diags: Vec<_> = diags.iter().filter(|d| d.message.contains("event")).collect();
-        assert_eq!(event_diags.len(), 3, "Expected 3 missing-event warnings, got: {diags:#?}");
+        let event_diags: Vec<_> = diags
+            .iter()
+            .filter(|d| d.message.contains("event"))
+            .collect();
+        assert_eq!(
+            event_diags.len(),
+            3,
+            "Expected 3 missing-event warnings, got: {diags:#?}"
+        );
         assert!(event_diags.iter().any(|d| d.message.contains("transfer")));
         assert!(event_diags.iter().any(|d| d.message.contains("approve")));
         assert!(event_diags.iter().any(|d| d.message.contains("burn")));
@@ -234,7 +252,18 @@ mod tests {
                 path: "src/lib.rs".to_string(),
             },
         );
-        for name in &["allowance","approve","balance","transfer","transfer_from","burn","burn_from","decimals","name","symbol"] {
+        for name in &[
+            "allowance",
+            "approve",
+            "balance",
+            "transfer",
+            "transfer_from",
+            "burn",
+            "burn_from",
+            "decimals",
+            "name",
+            "symbol",
+        ] {
             module.functions.push(FunctionSpec {
                 name: name.to_string(),
                 params: vec![],
@@ -260,8 +289,14 @@ mod tests {
         }
 
         let diags = check_sep41_conformance(&module, &SorarkConfig::default());
-        let event_diags: Vec<_> = diags.iter().filter(|d| d.message.contains("event")).collect();
-        assert!(event_diags.is_empty(), "Expected no event warnings, got: {event_diags:#?}");
+        let event_diags: Vec<_> = diags
+            .iter()
+            .filter(|d| d.message.contains("event"))
+            .collect();
+        assert!(
+            event_diags.is_empty(),
+            "Expected no event warnings, got: {event_diags:#?}"
+        );
     }
 
     // ---------------------------------------------------------------------

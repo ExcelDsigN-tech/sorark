@@ -75,11 +75,7 @@ fn span_to_range(span: &SourceSpan) -> LspRange {
         line: span.line.saturating_sub(1) as u32,
         character: span.column.saturating_sub(1) as u32,
     };
-    let snippet_len = span
-        .snippet
-        .as_deref()
-        .map(|s| s.chars().count())
-        .unwrap_or(1);
+    let snippet_len = span.snippet.as_deref().map_or(1, |s| s.chars().count());
     let end = LspPosition {
         line: span.end_line.unwrap_or(span.line).saturating_sub(1) as u32,
         character: start.character + snippet_len.max(1) as u32,
@@ -134,11 +130,16 @@ mod tests {
     fn converts_one_based_spans_to_zero_based_lsp_ranges() {
         let lsp_diag = to_lsp_diagnostic(&sample_diagnostic(Severity::Error, 12, 5));
         assert_eq!(lsp_diag.range.start.line, 11, "line must become 0-based");
-        assert_eq!(lsp_diag.range.start.character, 4, "column must become 0-based");
+        assert_eq!(
+            lsp_diag.range.start.character, 4,
+            "column must become 0-based"
+        );
         assert_eq!(lsp_diag.range.end.line, 11);
         assert_eq!(
             lsp_diag.range.end.character,
-            4 + "env.storage().persistent().set(&key, &amount);".chars().count() as u32
+            4 + "env.storage().persistent().set(&key, &amount);"
+                .chars()
+                .count() as u32
         );
     }
 

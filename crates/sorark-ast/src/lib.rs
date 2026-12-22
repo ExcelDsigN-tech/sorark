@@ -18,12 +18,11 @@ pub use parser::{
     parse_single_source, syn_type_to_typeref,
 };
 pub use rules::{
-    AstRule, CriticalStateInTempStorageRule, CustomAccountCheckAuthRule,
-    InvalidSymbolLiteralRule, InvalidTtlBoundsRule, LargeFixedStructFootprintRule,
-    LoopStorageAccessRule, MissingExtendTtlRule, MissingUpgradeMechanismRule,
-    RedundantHasBeforeGetRule, UnboundedInstanceStorageRule, UnprotectedInitializeRule,
-    UnprotectedWasmUpgradeRule, WeakLedgerRandomnessRule,
-    default_ast_rules,
+    AstRule, CriticalStateInTempStorageRule, CustomAccountCheckAuthRule, InvalidSymbolLiteralRule,
+    InvalidTtlBoundsRule, LargeFixedStructFootprintRule, LoopStorageAccessRule,
+    MissingExtendTtlRule, MissingUpgradeMechanismRule, RedundantHasBeforeGetRule,
+    UnboundedInstanceStorageRule, UnprotectedInitializeRule, UnprotectedWasmUpgradeRule,
+    WeakLedgerRandomnessRule, default_ast_rules,
 };
 pub use rules::{
     MissingPrivilegedEventRule, StateMutationAfterExternalCallRule, StorageGetUnwrapRule,
@@ -302,9 +301,14 @@ mod tests {
             "Expected 0 false positives across multi-file module calls, got: {:#?}",
             report.diagnostics
         );
-        assert_eq!(report.context.module.events.len(), 1);
-        let ev = &report.context.module.events[0];
-        assert_eq!(ev.name, "DepositEvent");
+        assert_eq!(report.context.module.events.len(), 2);
+        let ev = report
+            .context
+            .module
+            .events
+            .iter()
+            .find(|e| e.name == "DepositEvent")
+            .expect("Expected DepositEvent to be parsed");
         assert_eq!(ev.prefix_topics, vec!["deposit_event".to_string()]);
         assert!(ev.params[0].is_topic);
         assert!(!ev.params[1].is_topic);
@@ -330,41 +334,62 @@ mod tests {
         );
     }
 
-    // #161: minimal vulnerable and fixed fixtures for ARK-WASM-001
+    // #161: minimal vulnerable and fixed fixtures for ARK-STOR-001 unbounded instance storage
     #[test]
     fn minimal_vulnerable_wasm_unbounded_recursion() {
         let src = r#"
-            use soroban_sdk::contracttype;
+            use soroban_sdk::{contract, contractimpl, contracttype, Env, Vec};
 
             #[contracttype]
-            pub struct Node {
-                child: Option<Box<Node>>,
+            pub enum DataKey {
+                Items,
+            }
+
+            #[contract]
+            pub struct UnboundedContract;
+
+            #[contractimpl]
+            impl UnboundedContract {
+                pub fn save(env: Env, items: Vec<u32>) {
+                    env.storage().instance().set(&DataKey::Items, &items);
+                }
             }
         "#;
-        let ctx = parse_single_source("recursive", "src/lib.rs", src).unwrap();
+        let ctx = parse_single_source("unbounded", "src/lib.rs", src).unwrap();
         let diags = run_rules_on_context(&ctx, &SorarkConfig::default());
         assert!(
-            diags.iter().any(|d| d.rule_id == "ARK-WASM-001"),
-            "Expected ARK-WASM-001 for unbounded recursive Node"
+            diags.iter().any(|d| d.rule_id == "ARK-STOR-001"),
+            "Expected ARK-STOR-001 for unbounded Vec in instance storage"
         );
     }
 
     #[test]
     fn minimal_fixed_wasm_bounded_recursion() {
         let src = r#"
-            use soroban_sdk::contracttype;
+            use soroban_sdk::{contract, contractimpl, contracttype, Env, Vec};
 
             #[contracttype]
-            pub struct BoundedNode {
-                depth: u32,
-                child: Option<Box<BoundedNode>>,
+            pub enum DataKey {
+                Items(u32),
+            }
+
+            #[contract]
+            pub struct BoundedContract;
+
+            #[contractimpl]
+            impl BoundedContract {
+                pub fn save(env: Env, bucket: u32, items: Vec<u32>) {
+                    let key = DataKey::Items(bucket);
+                    env.storage().persistent().set(&key, &items);
+                    env.storage().persistent().extend_ttl(&key, 17_280, 518_400);
+                }
             }
         "#;
         let ctx = parse_single_source("bounded", "src/lib.rs", src).unwrap();
         let diags = run_rules_on_context(&ctx, &SorarkConfig::default());
         assert!(
-            !diags.iter().any(|d| d.rule_id == "ARK-WASM-001"),
-            "Expected no ARK-WASM-001 for caller-bounded recursion"
+            !diags.iter().any(|d| d.rule_id == "ARK-STOR-001"),
+            "Expected no ARK-STOR-001 when using per-bucket persistent storage"
         );
     }
 
@@ -372,36 +397,36 @@ mod tests {
     #[test]
     fn minimal_vulnerable_footprint_oversized() {
         let src = r#"
-            use soroban_sdk::contracttype;
+            use soroban_sdk::{contracttype, BytesN};
 
             #[contracttype]
             pub struct Oversized {
-                data: [u8; 5000],
+                data: BytesN<5000>,
             }
         "#;
         let ctx = parse_single_source("footprint", "src/lib.rs", src).unwrap();
         let diags = run_rules_on_context(&ctx, &SorarkConfig::default());
         assert!(
             diags.iter().any(|d| d.rule_id == "ARK-FOOT-001"),
-            "Expected ARK-FOOT-001 for 5000-byte array"
+            "Expected ARK-FOOT-001 for 5000-byte BytesN field"
         );
     }
 
     #[test]
     fn minimal_fixed_footprint_bounded() {
         let src = r#"
-            use soroban_sdk::contracttype;
+            use soroban_sdk::{contracttype, BytesN};
 
             #[contracttype]
             pub struct Bounded {
-                data: [u8; 2048],
+                data: BytesN<2048>,
             }
         "#;
         let ctx = parse_single_source("bounded_fp", "src/lib.rs", src).unwrap();
         let diags = run_rules_on_context(&ctx, &SorarkConfig::default());
         assert!(
             !diags.iter().any(|d| d.rule_id == "ARK-FOOT-001"),
-            "Expected no ARK-FOOT-001 for 2048-byte array"
+            "Expected no ARK-FOOT-001 for 2048-byte BytesN field"
         );
     }
 
@@ -504,8 +529,7 @@ mod tests {
         assert!(
             diags
                 .iter()
-                .any(|d| d.rule_id == "ARK-AUTH-003"
-                    && d.message.contains("non-`Env` parameter")),
+                .any(|d| d.rule_id == "ARK-AUTH-003" && d.message.contains("non-`Env` parameter")),
             "Expected an ARK-AUTH-003 arity diagnostic, got: {diags:#?}"
         );
     }
@@ -739,8 +763,16 @@ mod tests {
             .collect();
 
         assert_eq!(crypto_diags.len(), 2);
-        assert!(crypto_diags.iter().any(|d| d.message.contains("pick_winner")));
-        assert!(crypto_diags.iter().any(|d| d.message.contains("roll_via_local")));
+        assert!(
+            crypto_diags
+                .iter()
+                .any(|d| d.message.contains("pick_winner"))
+        );
+        assert!(
+            crypto_diags
+                .iter()
+                .any(|d| d.message.contains("roll_via_local"))
+        );
     }
 
     // ── Fuzz-target verification tests (issue #250) ──────────────────────
@@ -776,10 +808,7 @@ mod tests {
 
     #[test]
     fn fuzz_verify_valid_rust_but_no_soroban_does_not_panic() {
-        assert_parse_no_panic(
-            "plain_rust",
-            r#"fn main() { println!("hello"); }"#,
-        );
+        assert_parse_no_panic("plain_rust", r#"fn main() { println!("hello"); }"#);
     }
 
     #[test]

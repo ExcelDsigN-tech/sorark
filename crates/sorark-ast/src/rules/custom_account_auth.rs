@@ -76,10 +76,7 @@ impl AstRule for CustomAccountCheckAuthRule {
             }
 
             // Check whether any called function (direct or via call graph) is a crypto primitive.
-            let has_crypto = func
-                .called_functions
-                .iter()
-                .any(|f| is_crypto_primitive(f))
+            let has_crypto = func.called_functions.iter().any(|f| is_crypto_primitive(f))
                 || ctx.function_calls_crypto_recursive(func);
 
             if !has_crypto {
@@ -117,7 +114,10 @@ fn is_crypto_primitive(fn_name: &str) -> bool {
 
 impl AstAnalysisContext {
     /// Recursively walks the call graph to find any crypto primitive invocation.
-    pub(crate) fn function_calls_crypto_recursive(&self, func: &crate::parser::ParsedFunction) -> bool {
+    pub(crate) fn function_calls_crypto_recursive(
+        &self,
+        func: &crate::parser::ParsedFunction,
+    ) -> bool {
         use std::collections::HashSet;
         let mut visited = HashSet::new();
         self.check_crypto_recursive(func, 0, &mut visited)

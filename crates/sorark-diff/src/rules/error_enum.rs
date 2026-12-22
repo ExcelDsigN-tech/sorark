@@ -144,7 +144,11 @@ mod tests {
             .push(error_enum("PayError", &[("Overpaid", 1), ("Underpaid", 3)]));
 
         let diags = ErrorEnumDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
-        assert_eq!(diags.len(), 1, "expected exactly one diagnostic, got: {diags:#?}");
+        assert_eq!(
+            diags.len(),
+            1,
+            "expected exactly one diagnostic, got: {diags:#?}"
+        );
         assert_eq!(diags[0].rule_id, "ARK-DIFF-004");
         assert!(
             diags[0].message.contains("Underpaid"),
@@ -165,7 +169,11 @@ mod tests {
             .push(error_enum("PayError", &[("Overpaid", 1)]));
 
         let diags = ErrorEnumDiffRule.check_diff(&v1, &v2, &SorarkConfig::default());
-        assert_eq!(diags.len(), 1, "expected exactly one diagnostic, got: {diags:#?}");
+        assert_eq!(
+            diags.len(),
+            1,
+            "expected exactly one diagnostic, got: {diags:#?}"
+        );
         assert_eq!(diags[0].rule_id, "ARK-DIFF-004");
         assert!(
             diags[0].message.contains("Underpaid"),

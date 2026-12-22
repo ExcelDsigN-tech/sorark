@@ -1,7 +1,7 @@
 //! `ARK-EVT-001`: Missing contract event on privileged state transitions.
 
 use super::AstRule;
-use crate::parser::{AstAnalysisContext, StorageOpKind};
+use crate::parser::AstAnalysisContext;
 use sorark_ir::{Confidence, Diagnostic, RuleCategory, Severity, SorarkConfig, SourceSpan};
 
 const PRIVILEGED_NAMES: &[&str] = &[

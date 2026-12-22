@@ -137,10 +137,7 @@ mod tests {
             "message should describe the downgrade"
         );
         assert!(
-            d["help"]
-                .as_str()
-                .unwrap()
-                .contains("soroban-sdk"),
+            d["help"].as_str().unwrap().contains("soroban-sdk"),
             "help should mention soroban-sdk"
         );
     }
