@@ -1146,3 +1146,32 @@ fn cli_inspect_output_flag_writes_report_to_file() {
     let report = std::fs::read_to_string(report_path).unwrap();
     assert!(report.contains("Initial Memory Pages"), "report: {report}");
 }
+
+#[test]
+fn cli_text_output_has_no_ansi_codes_when_piped_or_color_disabled() {
+    let example_dir = workspace_root().join("examples/vulnerable-vault");
+    let example = example_dir.to_str().unwrap();
+
+    let piped = Command::new(sorark_bin())
+        .args(["lint", example])
+        .env_remove("NO_COLOR")
+        .output()
+        .unwrap();
+    let no_color_flag = Command::new(sorark_bin())
+        .args(["--no-color", "lint", example])
+        .env_remove("NO_COLOR")
+        .output()
+        .unwrap();
+    let no_color_env = Command::new(sorark_bin())
+        .args(["lint", example])
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+
+    for output in [&piped, &no_color_flag, &no_color_env] {
+        assert_eq!(output.status.code(), Some(1));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("error[ARK-STOR-001]"), "stdout: {stdout}");
+        assert!(!stdout.contains("\x1b["), "stdout: {stdout:?}");
+    }
+}

@@ -16,6 +16,7 @@ use sorark_ir::{
 };
 use sorark_wasm::{inspect_wasm_bytes, inspect_wasm_file};
 use std::fmt::Write as _;
+use std::io::IsTerminal as _;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
@@ -31,6 +32,7 @@ struct LintOptions<'a> {
     suggest_patch: bool,
     extra_excludes: &'a [String],
     output: Option<&'a Path>,
+    color: bool,
 }
 
 /// Options passed to `sorark diff`.
@@ -46,6 +48,7 @@ struct DiffOptions<'a> {
     format: OutputFormat,
     min_severity: Option<Severity>,
     output: Option<&'a Path>,
+    color: bool,
 }
 
 /// Dispatches the parsed [`Cli`] arguments to the selected subcommand handler.
@@ -90,6 +93,7 @@ pub fn execute(cli: Cli) -> Result<ExitCode> {
                 verify_sep050: sep050,
                 suggest_patch,
                 extra_excludes: &exclude,
+                color: use_color(cli.no_color, output.as_deref()),
                 output: output.as_deref(),
             },
             &config,
@@ -119,6 +123,7 @@ pub fn execute(cli: Cli) -> Result<ExitCode> {
                 repo_path: &path,
                 format,
                 min_severity,
+                color: use_color(cli.no_color, output.as_deref()),
                 output: output.as_deref(),
             },
             &config,
@@ -184,7 +189,7 @@ fn run_lint(
         diagnostics.retain(|d| d.severity >= min_sev);
     }
 
-    let mut rendered = render_diagnostics(&diagnostics, opts.format)?;
+    let mut rendered = render_diagnostics(&diagnostics, opts.format, opts.color)?;
 
     if opts.suggest_patch {
         let patch = generate_suggested_patches(&diagnostics);
@@ -272,7 +277,7 @@ fn run_diff(
         diff_report.diagnostics.retain(|d| d.severity >= min_sev);
     }
 
-    let rendered = render_diagnostics(&diff_report.diagnostics, opts.format)?;
+    let rendered = render_diagnostics(&diff_report.diagnostics, opts.format, opts.color)?;
     emit_report(&rendered, opts.output)?;
     Ok(exit_code_for_diagnostics_with_severity(
         &diff_report.diagnostics,
@@ -441,6 +446,14 @@ fn run_init(output: &Path, force: bool, profile: &InitProfile) -> Result<ExitCod
         .with_context(|| format!("Failed to write `{}`", output.display()))?;
     println!("Created SORARK configuration at `{}`", output.display());
     Ok(ExitCode::SUCCESS)
+}
+
+/// Decides whether text output should be colored: only when writing to standard output,
+/// that stream is a terminal, `--no-color` was not passed, and `NO_COLOR` is unset or empty
+/// (see <https://no-color.org>).
+fn use_color(no_color_flag: bool, output: Option<&Path>) -> bool {
+    let no_color_env = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
+    !no_color_flag && !no_color_env && output.is_none() && std::io::stdout().is_terminal()
 }
 
 /// Writes a rendered report to `output` (creating its parent directories) or, when

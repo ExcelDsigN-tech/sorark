@@ -66,12 +66,15 @@ impl DiagnosticCounts {
 }
 
 /// Renders a slice of [`Diagnostic`] items in the requested [`OutputFormat`].
+///
+/// `color` only affects [`OutputFormat::Text`]; every other format is always plain.
 pub fn render_diagnostics(
     diagnostics: &[Diagnostic],
     format: OutputFormat,
+    color: bool,
 ) -> Result<String, serde_json::Error> {
     match format {
-        OutputFormat::Text => Ok(render_diagnostics_text(diagnostics)),
+        OutputFormat::Text => Ok(render_diagnostics_text(diagnostics, color)),
         OutputFormat::Json => render_diagnostics_json(diagnostics),
         OutputFormat::Sarif => render_diagnostics_sarif(diagnostics),
         OutputFormat::Markdown => Ok(render_diagnostics_markdown(diagnostics)),

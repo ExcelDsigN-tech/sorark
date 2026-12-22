@@ -48,6 +48,11 @@ pub struct Cli {
     #[arg(long, global = true, value_enum)]
     pub fail_on_severity: Option<FailOnSeverity>,
 
+    /// Disable ANSI colors in text output. Colors are also disabled when the `NO_COLOR`
+    /// environment variable is set or standard output is not a terminal.
+    #[arg(long, global = true)]
+    pub no_color: bool,
+
     /// Subcommand to execute.
     #[command(subcommand)]
     pub command: Commands,
