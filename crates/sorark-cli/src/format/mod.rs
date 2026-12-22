@@ -1,6 +1,7 @@
-//! Output formatting dispatchers (`Text`, `Json`, `Sarif`, `Markdown`, and `Github`) for `sorark-cli`.
+//! Output formatting dispatchers (`Text`, `Json`, `Sarif`, `Markdown`, `Github`, and `Gitlab`) for `sorark-cli`.
 
 mod github;
+mod gitlab;
 mod inspect;
 mod json;
 mod markdown;
@@ -9,6 +10,7 @@ mod text;
 
 use clap::ValueEnum;
 use github::render_diagnostics_github;
+use gitlab::render_diagnostics_gitlab;
 use inspect::{render_wasm_inspection_markdown, render_wasm_inspection_text};
 use json::render_diagnostics_json;
 use markdown::{render_diagnostics_markdown, render_rule_explain_markdown, render_rules_markdown};
@@ -31,6 +33,8 @@ pub enum OutputFormat {
     Markdown,
     /// GitHub Actions workflow annotation commands (`::error file=...,line=...::...`).
     Github,
+    /// GitLab Code Quality JSON report for `artifacts:reports:codequality`.
+    Gitlab,
 }
 
 /// Aggregate count of findings grouped by [`Severity`].
@@ -79,6 +83,7 @@ pub fn render_diagnostics(
         OutputFormat::Sarif => render_diagnostics_sarif(diagnostics),
         OutputFormat::Markdown => Ok(render_diagnostics_markdown(diagnostics)),
         OutputFormat::Github => Ok(render_diagnostics_github(diagnostics)),
+        OutputFormat::Gitlab => render_diagnostics_gitlab(diagnostics),
     }
 }
 
@@ -88,7 +93,9 @@ pub fn render_wasm_inspection(
     format: OutputFormat,
 ) -> Result<String, serde_json::Error> {
     match format {
-        OutputFormat::Json | OutputFormat::Sarif => serde_json::to_string_pretty(report),
+        OutputFormat::Json | OutputFormat::Sarif | OutputFormat::Gitlab => {
+            serde_json::to_string_pretty(report)
+        }
         OutputFormat::Markdown => Ok(render_wasm_inspection_markdown(report)),
         OutputFormat::Text | OutputFormat::Github => Ok(render_wasm_inspection_text(report)),
     }
@@ -100,7 +107,9 @@ pub fn render_rule_catalog(
     format: OutputFormat,
 ) -> Result<String, serde_json::Error> {
     match format {
-        OutputFormat::Json | OutputFormat::Sarif => serde_json::to_string_pretty(catalog),
+        OutputFormat::Json | OutputFormat::Sarif | OutputFormat::Gitlab => {
+            serde_json::to_string_pretty(catalog)
+        }
         OutputFormat::Markdown => Ok(render_rules_markdown(catalog)),
         OutputFormat::Text | OutputFormat::Github => Ok(render_rules_text(catalog)),
     }
@@ -112,7 +121,9 @@ pub fn render_rule_explanation(
     format: OutputFormat,
 ) -> Result<String, serde_json::Error> {
     match format {
-        OutputFormat::Json | OutputFormat::Sarif => serde_json::to_string_pretty(rule),
+        OutputFormat::Json | OutputFormat::Sarif | OutputFormat::Gitlab => {
+            serde_json::to_string_pretty(rule)
+        }
         OutputFormat::Markdown => Ok(render_rule_explain_markdown(rule)),
         OutputFormat::Text | OutputFormat::Github => Ok(render_rule_explain_text(rule)),
     }

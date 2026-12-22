@@ -1245,3 +1245,83 @@ fn cli_rules_rejects_unknown_category_with_valid_values() {
         assert!(stderr.contains(category), "stderr: {stderr}");
     }
 }
+
+#[test]
+fn cli_lint_gitlab_format_emits_code_quality_json() {
+    let example_dir = workspace_root().join("examples/vulnerable-vault");
+    let example = example_dir.to_str().unwrap();
+    let output = Command::new(sorark_bin())
+        .args(["lint", example, "--format", "gitlab"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+
+    let report: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(!report.is_empty());
+    for issue in &report {
+        let mut keys: Vec<&str> = issue
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["check_name", "description", "fingerprint", "location", "severity"],
+            "issue: {issue}"
+        );
+        assert!(issue["check_name"].as_str().unwrap().starts_with("ARK-"));
+        assert!(!issue["description"].as_str().unwrap().is_empty());
+        let severity = issue["severity"].as_str().unwrap();
+        assert!(
+            ["critical", "major", "minor", "info"].contains(&severity),
+            "issue: {issue}"
+        );
+        assert!(issue["location"]["path"].as_str().unwrap().ends_with(".rs"));
+        assert!(issue["location"]["lines"]["begin"].as_u64().unwrap() >= 1);
+        assert_eq!(issue["fingerprint"].as_str().unwrap().len(), 32);
+    }
+    assert!(report.iter().any(|i| i["check_name"] == "ARK-STOR-001"));
+
+    let fingerprints: std::collections::HashSet<&str> = report
+        .iter()
+        .map(|i| i["fingerprint"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        fingerprints.len(),
+        report.len(),
+        "fingerprints must be unique"
+    );
+
+    let again = Command::new(sorark_bin())
+        .args(["lint", example, "--format", "gitlab"])
+        .output()
+        .unwrap();
+    assert_eq!(again.stdout, output.stdout, "output must be deterministic");
+}
+
+#[test]
+fn cli_diff_gitlab_format_emits_code_quality_json() {
+    let v1_dir = workspace_root().join("examples/upgrade-v1");
+    let v2_dir = workspace_root().join("examples/upgrade-v2-broken");
+    let output = Command::new(sorark_bin())
+        .args([
+            "diff",
+            "--old",
+            v1_dir.to_str().unwrap(),
+            "--new",
+            v2_dir.to_str().unwrap(),
+            "--format",
+            "gitlab",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let report: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(!report.is_empty());
+    for issue in &report {
+        let rule = issue["check_name"].as_str().unwrap();
+        assert!(rule.starts_with("ARK-DIFF-"), "issue: {issue}");
+    }
+}

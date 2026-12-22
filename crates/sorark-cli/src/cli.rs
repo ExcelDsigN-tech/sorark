@@ -67,7 +67,7 @@ pub enum Commands {
         #[arg(default_value = ".")]
         path: PathBuf,
 
-        /// Output format (`text`, `json`, `sarif`, `markdown`, `github`).
+        /// Output format (`text`, `json`, `sarif`, `markdown`, `github`, `gitlab`).
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
 
@@ -138,7 +138,7 @@ pub enum Commands {
         #[arg(long, default_value = ".")]
         path: PathBuf,
 
-        /// Output format (`text`, `json`, `sarif`, `markdown`, `github`).
+        /// Output format (`text`, `json`, `sarif`, `markdown`, `github`, `gitlab`).
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
 
