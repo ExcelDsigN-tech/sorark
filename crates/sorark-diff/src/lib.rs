@@ -421,4 +421,142 @@ severity = "info"
             "Info-severity finding should not block upgrade"
         );
     }
+
+    /// Builds a minimal pair where v2 renames a struct field, triggering ARK-DIFF-001.
+    fn make_struct_layout_break_pair() -> (ContractModule, ContractModule) {
+        let mut v1 = ContractModule::new(
+            "vault_v1",
+            SourceOrigin::RustSource {
+                path: "v1/lib.rs".to_string(),
+            },
+        );
+        v1.structs.push(StructSpec {
+            name: "UserPosition".to_string(),
+            fields: vec![
+                StructFieldSpec {
+                    name: "owner".to_string(),
+                    ty: TypeRef::Address,
+                    line: Some(10),
+                },
+                StructFieldSpec {
+                    name: "shares".to_string(),
+                    ty: TypeRef::I128,
+                    line: Some(11),
+                },
+            ],
+            file: Some("v1/lib.rs".to_string()),
+            line: Some(9),
+        });
+
+        let mut v2 = ContractModule::new(
+            "vault_v2",
+            SourceOrigin::RustSource {
+                path: "v2/lib.rs".to_string(),
+            },
+        );
+        v2.structs.push(StructSpec {
+            name: "UserPosition".to_string(),
+            fields: vec![
+                StructFieldSpec {
+                    name: "owner".to_string(),
+                    ty: TypeRef::Address,
+                    line: Some(10),
+                },
+                StructFieldSpec {
+                    name: "balance".to_string(),
+                    ty: TypeRef::I128,
+                    line: Some(11),
+                },
+            ],
+            file: Some("v2/lib.rs".to_string()),
+            line: Some(9),
+        });
+        (v1, v2)
+    }
+
+    #[test]
+    fn ark_diff_001_disabled_via_disabled_rules_suppresses_diagnostic() {
+        let (v1, v2) = make_struct_layout_break_pair();
+
+        let default_report = compare_contract_modules(&v1, &v2, &SorarkConfig::default());
+        assert!(
+            default_report
+                .diagnostics
+                .iter()
+                .any(|d| d.rule_id == "ARK-DIFF-001"),
+            "Expected ARK-DIFF-001 with default config, got: {:#?}",
+            default_report.diagnostics
+        );
+
+        let config = SorarkConfig::from_toml_str(
+            r#"disabled_rules = ["ARK-DIFF-001"]"#,
+            "<test>",
+        )
+        .unwrap();
+        let suppressed = compare_contract_modules(&v1, &v2, &config);
+        assert!(
+            !suppressed
+                .diagnostics
+                .iter()
+                .any(|d| d.rule_id == "ARK-DIFF-001"),
+            "ARK-DIFF-001 should be suppressed by disabled_rules, got: {:#?}",
+            suppressed.diagnostics
+        );
+    }
+
+    #[test]
+    fn ark_diff_001_disabled_via_rules_enabled_false_suppresses_diagnostic() {
+        let (v1, v2) = make_struct_layout_break_pair();
+
+        let config = SorarkConfig::from_toml_str(
+            r#"
+[rules.ARK-DIFF-001]
+enabled = false
+"#,
+            "<test>",
+        )
+        .unwrap();
+        let report = compare_contract_modules(&v1, &v2, &config);
+        assert!(
+            !report
+                .diagnostics
+                .iter()
+                .any(|d| d.rule_id == "ARK-DIFF-001"),
+            "ARK-DIFF-001 should be suppressed by [rules] enabled = false, got: {:#?}",
+            report.diagnostics
+        );
+    }
+
+    #[test]
+    fn ark_diff_001_severity_override_is_applied() {
+        let (v1, v2) = make_struct_layout_break_pair();
+
+        let default_report = compare_contract_modules(&v1, &v2, &SorarkConfig::default());
+        let default_diag = default_report
+            .diagnostics
+            .iter()
+            .find(|d| d.rule_id == "ARK-DIFF-001")
+            .expect("ARK-DIFF-001 should fire");
+        assert_eq!(default_diag.severity, Severity::Error);
+
+        let config = SorarkConfig::from_toml_str(
+            r#"
+[rules.ARK-DIFF-001]
+severity = "warning"
+"#,
+            "<test>",
+        )
+        .unwrap();
+        let report = compare_contract_modules(&v1, &v2, &config);
+        let diag = report
+            .diagnostics
+            .iter()
+            .find(|d| d.rule_id == "ARK-DIFF-001")
+            .expect("ARK-DIFF-001 should still fire after severity override");
+        assert_eq!(diag.severity, Severity::Warning);
+        assert!(
+            report.is_upgrade_safe,
+            "Warning-severity ARK-DIFF-001 should not block upgrade when fail_on_warnings is false"
+        );
+    }
 }

@@ -865,6 +865,111 @@ fn cli_lint_wasm_json_snapshot_for_ark_wasm_001() {
     assert_eq!(actual, expected, "ARK-WASM-001 JSON snapshot changed; update if intended");
 }
 
+// Issue #189: snapshot of the JSON diagnostic produced by ARK-DIFF-001
+#[test]
+fn cli_diff_json_snapshot_for_ark_diff_001() {
+    let tmp = tempfile::tempdir().unwrap();
+    let v1 = tmp.path().join("v1");
+    let v2 = tmp.path().join("v2");
+    std::fs::create_dir_all(&v1).unwrap();
+    std::fs::create_dir_all(&v2).unwrap();
+
+    std::fs::write(
+        v1.join("lib.rs"),
+        r#"#![no_std]
+use soroban_sdk::{contract, contractimpl, contracttype};
+
+#[contracttype]
+pub struct State {
+    pub count: u32,
+}
+
+#[contract]
+pub struct C;
+#[contractimpl]
+impl C {
+    pub fn noop() {}
+}
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        v2.join("lib.rs"),
+        r#"#![no_std]
+use soroban_sdk::{contract, contractimpl, contracttype};
+
+#[contracttype]
+pub struct State {
+    pub count: u64,
+}
+
+#[contract]
+pub struct C;
+#[contractimpl]
+impl C {
+    pub fn noop() {}
+}
+"#,
+    )
+    .unwrap();
+
+    let output = Command::new(sorark_bin())
+        .args([
+            "diff",
+            "--old",
+            v1.to_str().unwrap(),
+            "--new",
+            v2.to_str().unwrap(),
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "stdout: {stdout}");
+
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let diagnostics = report["diagnostics"].as_array().unwrap();
+    let mut diff_001: Vec<serde_json::Value> = diagnostics
+        .iter()
+        .filter(|d| d["rule_id"] == "ARK-DIFF-001")
+        .cloned()
+        .collect();
+    assert_eq!(
+        diff_001.len(),
+        1,
+        "expected one ARK-DIFF-001 diagnostic, got: {diff_001:#?}"
+    );
+
+    // Normalize absolute temp paths to basenames for a stable snapshot.
+    for d in &mut diff_001 {
+        let file = d
+            .get("span")
+            .and_then(|s| s.get("file"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+        if let Some(file) = file {
+            let base = std::path::Path::new(&file)
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_string();
+            if let Some(span) = d.get_mut("span") {
+                span["file"] = serde_json::Value::String(base);
+            }
+        }
+    }
+
+    let actual = serde_json::to_string_pretty(&diff_001).unwrap() + "\n";
+    let expected = include_str!("snapshots/ark-diff-001.json");
+    assert_eq!(
+        actual, expected,
+        "ARK-DIFF-001 JSON diagnostic output changed; update the snapshot if the change is intended"
+    );
+}
+
 #[test]
 fn rules_explain_ark_sep_041_output_matches_implementation() {
     let out = Command::new(sorark_bin())
