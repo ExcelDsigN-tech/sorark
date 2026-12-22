@@ -241,7 +241,13 @@ fn decode_contractspecv0(
     data: &[u8],
     spec_entries: &mut Vec<ScSpecEntry>,
 ) -> Result<(), WasmEngineError> {
-    let mut limited = Limited::new(Cursor::new(data), Limits::none());
+    let mut limited = Limited::new(
+        Cursor::new(data),
+        Limits {
+            depth: 64,
+            len: data.len(),
+        },
+    );
     for entry_res in ScSpecEntry::read_xdr_iter(&mut limited) {
         let entry = entry_res.map_err(|source| WasmEngineError::XdrDecode {
             path: path_label.to_string(),
@@ -260,7 +266,13 @@ fn decode_contractenvmetav0(
     data: &[u8],
     metrics: &mut WasmMetrics,
 ) -> Result<(), WasmEngineError> {
-    let mut limited = Limited::new(Cursor::new(data), Limits::none());
+    let mut limited = Limited::new(
+        Cursor::new(data),
+        Limits {
+            depth: 64,
+            len: data.len(),
+        },
+    );
     for entry_res in ScEnvMetaEntry::read_xdr_iter(&mut limited) {
         let entry = entry_res.map_err(|source| WasmEngineError::XdrDecode {
             path: path_label.to_string(),
@@ -283,7 +295,13 @@ fn decode_contractmetav0(
     data: &[u8],
     metrics: &mut WasmMetrics,
 ) -> Result<(), WasmEngineError> {
-    let mut limited = Limited::new(Cursor::new(data), Limits::none());
+    let mut limited = Limited::new(
+        Cursor::new(data),
+        Limits {
+            depth: 64,
+            len: data.len(),
+        },
+    );
     for entry_res in ScMetaEntry::read_xdr_iter(&mut limited) {
         let entry = entry_res.map_err(|source| WasmEngineError::XdrDecode {
             path: path_label.to_string(),
