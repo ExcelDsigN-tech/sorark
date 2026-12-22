@@ -30,6 +30,7 @@ struct LintOptions<'a> {
     verify_sep050: bool,
     suggest_patch: bool,
     extra_excludes: &'a [String],
+    output: Option<&'a Path>,
 }
 
 /// Options passed to `sorark diff`.
@@ -44,6 +45,7 @@ struct DiffOptions<'a> {
     repo_path: &'a Path,
     format: OutputFormat,
     min_severity: Option<Severity>,
+    output: Option<&'a Path>,
 }
 
 /// Dispatches the parsed [`Cli`] arguments to the selected subcommand handler.
@@ -76,6 +78,7 @@ pub fn execute(cli: Cli) -> Result<ExitCode> {
             sep050,
             suggest_patch,
             exclude,
+            output,
         } => run_lint(
             &LintOptions {
                 path: &path,
@@ -87,6 +90,7 @@ pub fn execute(cli: Cli) -> Result<ExitCode> {
                 verify_sep050: sep050,
                 suggest_patch,
                 extra_excludes: &exclude,
+                output: output.as_deref(),
             },
             &config,
             fail_on_severity.as_ref(),
@@ -102,6 +106,7 @@ pub fn execute(cli: Cli) -> Result<ExitCode> {
             path,
             format,
             min_severity,
+            output,
         } => run_diff(
             &DiffOptions {
                 old: old.as_deref(),
@@ -114,13 +119,22 @@ pub fn execute(cli: Cli) -> Result<ExitCode> {
                 repo_path: &path,
                 format,
                 min_severity,
+                output: output.as_deref(),
             },
             &config,
             fail_on_severity.as_ref(),
         ),
-        Commands::Inspect { wasm, format } => {
-            run_inspect(&wasm, format, &config, fail_on_severity.as_ref())
-        }
+        Commands::Inspect {
+            wasm,
+            format,
+            output,
+        } => run_inspect(
+            &wasm,
+            format,
+            output.as_deref(),
+            &config,
+            fail_on_severity.as_ref(),
+        ),
         Commands::Rules { format, explain } => run_rules(format, explain.as_deref()),
         Commands::Init {
             output,
@@ -170,15 +184,16 @@ fn run_lint(
         diagnostics.retain(|d| d.severity >= min_sev);
     }
 
-    let rendered = render_diagnostics(&diagnostics, opts.format)?;
-    print!("{rendered}");
+    let mut rendered = render_diagnostics(&diagnostics, opts.format)?;
 
     if opts.suggest_patch {
         let patch = generate_suggested_patches(&diagnostics);
         if !patch.is_empty() {
-            print!("\n{patch}");
+            rendered.push('\n');
+            rendered.push_str(&patch);
         }
     }
+    emit_report(&rendered, opts.output)?;
 
     Ok(exit_code_for_diagnostics_with_severity(
         &diagnostics,
@@ -258,7 +273,7 @@ fn run_diff(
     }
 
     let rendered = render_diagnostics(&diff_report.diagnostics, opts.format)?;
-    print!("{rendered}");
+    emit_report(&rendered, opts.output)?;
     Ok(exit_code_for_diagnostics_with_severity(
         &diff_report.diagnostics,
         fail_on_severity,
@@ -378,12 +393,13 @@ fn extract_first_arg_from_set_snippet(snippet: &str) -> Option<&str> {
 fn run_inspect(
     wasm: &Path,
     format: OutputFormat,
+    output: Option<&Path>,
     config: &SorarkConfig,
     fail_on_severity: Option<&FailOnSeverity>,
 ) -> Result<ExitCode> {
     let report = inspect_wasm_file(wasm, config)?;
     let rendered = render_wasm_inspection(&report, format)?;
-    print!("{rendered}");
+    emit_report(&rendered, output)?;
     Ok(exit_code_for_diagnostics_with_severity(
         &report.diagnostics,
         fail_on_severity,
@@ -425,6 +441,24 @@ fn run_init(output: &Path, force: bool, profile: &InitProfile) -> Result<ExitCod
         .with_context(|| format!("Failed to write `{}`", output.display()))?;
     println!("Created SORARK configuration at `{}`", output.display());
     Ok(ExitCode::SUCCESS)
+}
+
+/// Writes a rendered report to `output` (creating its parent directories) or, when
+/// `output` is `None`, to standard output.
+fn emit_report(rendered: &str, output: Option<&Path>) -> Result<()> {
+    let Some(path) = output else {
+        print!("{rendered}");
+        return Ok(());
+    };
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).with_context(|| {
+            format!("Failed to create output directory `{}`", parent.display())
+        })?;
+    }
+    std::fs::write(path, rendered)
+        .with_context(|| format!("Failed to write report to `{}`", path.display()))
 }
 
 /// Loads `sorark.toml` from `explicit_path`, or from `./sorark.toml` if present,

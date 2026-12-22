@@ -92,6 +92,11 @@ pub enum Commands {
         /// Exclude paths matching any of these patterns from the scan (repeatable).
         #[arg(long, value_name = "PATTERN")]
         exclude: Vec<String>,
+
+        /// Write the report to this file instead of standard output (parent directories are created).
+        /// The exit code is unchanged.
+        #[arg(long, short = 'o', value_name = "PATH")]
+        output: Option<PathBuf>,
     },
 
     /// Check storage-layout (`ScMap`/`ScVec`) and ABI upgrade safety between two contract versions (`v1` vs `v2`).
@@ -135,6 +140,11 @@ pub enum Commands {
         /// Filter output to diagnostics at or above this severity (`info`, `warning`, `error`).
         #[arg(long)]
         min_severity: Option<Severity>,
+
+        /// Write the report to this file instead of standard output (parent directories are created).
+        /// The exit code is unchanged.
+        #[arg(long, short = 'o', value_name = "PATH")]
+        output: Option<PathBuf>,
     },
 
     /// Inspect a compiled Soroban `.wasm` binary's SEP-0048 XDR specification and ledger byte budget.
@@ -145,6 +155,11 @@ pub enum Commands {
         /// Output format (`text`, `json`, `markdown`).
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
+
+        /// Write the report to this file instead of standard output (parent directories are created).
+        /// The exit code is unchanged.
+        #[arg(long, short = 'o', value_name = "PATH")]
+        output: Option<PathBuf>,
     },
 
     /// List all built-in SORARK analysis rules, severities, and remediations (or explain a single rule).

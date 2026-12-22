@@ -1039,3 +1039,110 @@ fn cli_lint_sarif_validates_footprint_rule_output() {
     }
 }
 
+#[test]
+fn cli_lint_output_flag_writes_sarif_report_to_file_and_keeps_exit_code() {
+    let tmp = tempfile::tempdir().unwrap();
+    let report_path = tmp.path().join("out").join("report.sarif");
+    let example_dir = workspace_root().join("examples/vulnerable-vault");
+
+    let output = Command::new(sorark_bin())
+        .args([
+            "lint",
+            example_dir.to_str().unwrap(),
+            "--format",
+            "sarif",
+            "--output",
+            report_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        output.stdout.is_empty(),
+        "report should go to the file, not stdout: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let contents = std::fs::read_to_string(report_path).unwrap();
+    let sarif: serde_json::Value = serde_json::from_str(&contents).unwrap();
+    assert_eq!(sarif["version"], "2.1.0");
+    let results = sarif["runs"][0]["results"].as_array().unwrap();
+    assert!(results.iter().any(|r| r["ruleId"] == "ARK-STOR-001"));
+}
+
+#[test]
+fn cli_lint_short_output_flag_returns_zero_when_clean() {
+    let tmp = tempfile::tempdir().unwrap();
+    let report_path = tmp.path().join("clean.txt");
+    let example_dir = workspace_root().join("examples/upgrade-v1");
+
+    let output = Command::new(sorark_bin())
+        .args([
+            "lint",
+            example_dir.to_str().unwrap(),
+            "-o",
+            report_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty());
+    let report = std::fs::read_to_string(report_path).unwrap();
+    assert!(report.contains("0 error(s)"), "report: {report}");
+}
+
+#[test]
+fn cli_diff_output_flag_writes_report_to_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let report_path = tmp.path().join("nested/dir/diff.json");
+    let v1_dir = workspace_root().join("examples/upgrade-v1");
+    let v2_dir = workspace_root().join("examples/upgrade-v2-broken");
+
+    let output = Command::new(sorark_bin())
+        .args([
+            "diff",
+            "--old",
+            v1_dir.to_str().unwrap(),
+            "--new",
+            v2_dir.to_str().unwrap(),
+            "--format",
+            "json",
+            "--output",
+            report_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let contents = std::fs::read_to_string(report_path).unwrap();
+    let report: serde_json::Value = serde_json::from_str(&contents).unwrap();
+    assert!(report.is_object(), "report: {report}");
+}
+
+#[test]
+fn cli_inspect_output_flag_writes_report_to_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let wasm_path = tmp.path().join("test.wasm");
+    let report_path = tmp.path().join("reports").join("inspect.md");
+    let wasm = encode_soroban_wasm_with_specs(22, &[]).unwrap();
+    std::fs::write(&wasm_path, wasm).unwrap();
+
+    let output = Command::new(sorark_bin())
+        .args([
+            "inspect",
+            wasm_path.to_str().unwrap(),
+            "--format",
+            "markdown",
+            "--output",
+            report_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty());
+    let report = std::fs::read_to_string(report_path).unwrap();
+    assert!(report.contains("Initial Memory Pages"), "report: {report}");
+}
