@@ -212,10 +212,17 @@ fn cli_sarif_and_wasm_binary_diff_work_end_to_end() {
     assert_eq!(diff_out.status.code(), Some(1));
     let sarif_json: serde_json::Value = serde_json::from_slice(&diff_out.stdout).unwrap();
     assert_eq!(sarif_json["version"], "2.1.0");
+    let result = &sarif_json["runs"][0]["results"][0];
+    assert_eq!(result["ruleId"], "ARK-DIFF-001");
+    assert_eq!(result["level"], "error");
+    // Binaries carry no line information, so the location is the start of the v2 `.wasm`.
+    let loc = &result["locations"][0]["physicalLocation"];
     assert_eq!(
-        sarif_json["runs"][0]["results"][0]["ruleId"],
-        "ARK-DIFF-001"
+        loc["artifactLocation"]["uri"],
+        v2_wasm_path.to_str().unwrap()
     );
+    assert_eq!(loc["region"]["startLine"], 1);
+    assert_eq!(loc["region"]["startColumn"], 1);
 }
 
 #[test]

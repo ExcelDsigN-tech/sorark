@@ -379,7 +379,7 @@ fn diff_rule_descriptors() -> [RuleDescriptor; 11] {
             title: "Incompatible #[contracttype] Struct Storage Layout Mutation",
             category: RuleCategory::StorageCompatibility,
             default_severity: Severity::Error,
-            description: "Detects removed fields, renamed ScMap field keys, changed field types, or reordered positional tuple struct fields between v1 and v2 that corrupt existing on-chain ledger entries.",
+            description: "Detects removed, renamed, or added ScMap fields, changed field types, named structs converted to tuple structs, and tuple structs with a changed element count or positional element type between v1 and v2 that corrupt existing on-chain ledger entries.",
             remediation: "Keep existing #[contracttype] struct fields immutable across in-place upgrades, or introduce a versioned DataKey enum variant (e.g., StateV2) with an explicit migration routine.",
             bad_example: r#"// v1: pub struct Position { pub collateral: i128 }
 // v2: renaming `collateral` to `locked_collateral` breaks ScMap deserialization!
