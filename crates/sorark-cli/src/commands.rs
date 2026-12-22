@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use sorark_ast::{scan_rust_path, AstEngineError};
 use sorark_diff::compare_contract_modules;
 use sorark_ir::{
-    ContractModule, Diagnostic, Severity, SorarkConfig, builtin_rule_catalog,
+    ContractModule, Diagnostic, RuleCategory, Severity, SorarkConfig, builtin_rule_catalog,
     check_sep40_conformance, check_sep41_conformance, check_sep050_conformance,
     find_rule_descriptor,
 };
@@ -140,7 +140,11 @@ pub fn execute(cli: Cli) -> Result<ExitCode> {
             &config,
             fail_on_severity.as_ref(),
         ),
-        Commands::Rules { format, explain } => run_rules(format, explain.as_deref()),
+        Commands::Rules {
+            format,
+            explain,
+            category,
+        } => run_rules(format, explain.as_deref(), category),
         Commands::Init {
             output,
             force,
@@ -412,7 +416,11 @@ fn run_inspect(
 }
 
 /// Executes `sorark rules` to print the built-in SORARK rule catalog or explain a single rule.
-fn run_rules(format: OutputFormat, explain_rule_id: Option<&str>) -> Result<ExitCode> {
+fn run_rules(
+    format: OutputFormat,
+    explain_rule_id: Option<&str>,
+    category: Option<RuleCategory>,
+) -> Result<ExitCode> {
     if let Some(rule_id) = explain_rule_id {
         let Some(rule) = find_rule_descriptor(rule_id) else {
             bail!(
@@ -424,7 +432,10 @@ fn run_rules(format: OutputFormat, explain_rule_id: Option<&str>) -> Result<Exit
         return Ok(ExitCode::SUCCESS);
     }
 
-    let catalog = builtin_rule_catalog();
+    let mut catalog = builtin_rule_catalog();
+    if let Some(category) = category {
+        catalog.retain(|rule| rule.category == category);
+    }
     let rendered = render_rule_catalog(&catalog, format)?;
     print!("{rendered}");
     Ok(ExitCode::SUCCESS)

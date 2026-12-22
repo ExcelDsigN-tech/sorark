@@ -2,7 +2,7 @@
 
 use crate::format::OutputFormat;
 use clap::{Parser, Subcommand};
-use sorark_ir::Severity;
+use sorark_ir::{RuleCategory, Severity};
 use std::path::PathBuf;
 
 /// Initialization profile controlling which `sorark.toml` template is emitted.
@@ -176,6 +176,11 @@ pub enum Commands {
         /// Print a detailed explanation and vulnerable vs. remediated code examples for a rule ID (e.g. `ARK-STOR-001`).
         #[arg(long)]
         explain: Option<String>,
+
+        /// Only list rules in this category (`storage-safety`, `state-archival`, `upgrade-auth`,
+        /// `storage-compatibility`, `abi-compatibility`, `resource-budget`).
+        #[arg(long, value_name = "CATEGORY", conflicts_with = "explain")]
+        category: Option<RuleCategory>,
     },
 
     /// Create a documented `sorark.toml` configuration file in the target directory.

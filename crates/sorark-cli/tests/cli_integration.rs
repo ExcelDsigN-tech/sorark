@@ -1175,3 +1175,73 @@ fn cli_text_output_has_no_ansi_codes_when_piped_or_color_disabled() {
         assert!(!stdout.contains("\x1b["), "stdout: {stdout:?}");
     }
 }
+
+/// Runs `sorark rules --format json` with extra args and returns the listed rules.
+fn rules_json(extra: &[&str]) -> Vec<serde_json::Value> {
+    let output = Command::new(sorark_bin())
+        .args(["rules", "--format", "json"])
+        .args(extra)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_rules_category_filters_the_catalog() {
+    let all = rules_json(&[]);
+    for category in ["storage-safety", "abi-compatibility", "state-archival"] {
+        // JSON serializes categories in snake_case (`storage_safety`).
+        let json_name = category.replace('-', "_");
+        let filtered = rules_json(&["--category", category]);
+        let expected = all.iter().filter(|r| r["category"] == *json_name).count();
+        assert!(!filtered.is_empty(), "no rules for {category}");
+        assert_eq!(filtered.len(), expected, "{category}");
+        assert!(
+            filtered.iter().all(|r| r["category"] == *json_name),
+            "{category}"
+        );
+    }
+
+    let text = Command::new(sorark_bin())
+        .args(["rules", "--category", "state-archival"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&text.stdout);
+    assert!(stdout.contains("(state-archival)"), "stdout: {stdout}");
+    assert!(!stdout.contains("(storage-safety)"), "stdout: {stdout}");
+
+    let markdown = Command::new(sorark_bin())
+        .args([
+            "rules",
+            "--category",
+            "abi-compatibility",
+            "--format",
+            "markdown",
+        ])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&markdown.stdout);
+    assert!(stdout.contains("abi-compatibility"), "stdout: {stdout}");
+    assert!(!stdout.contains("storage-safety"), "stdout: {stdout}");
+}
+
+#[test]
+fn cli_rules_rejects_unknown_category_with_valid_values() {
+    let output = Command::new(sorark_bin())
+        .args(["rules", "--category", "gas"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for category in [
+        "storage-safety",
+        "state-archival",
+        "upgrade-auth",
+        "storage-compatibility",
+        "abi-compatibility",
+        "resource-budget",
+    ] {
+        assert!(stderr.contains(category), "stderr: {stderr}");
+    }
+}
