@@ -55,20 +55,24 @@ struct DiffOptions<'a> {
 pub fn execute(cli: Cli) -> Result<ExitCode> {
     let mut config = load_config(cli.config.as_deref())?;
 
-    // --deny-warnings is shorthand for --fail-on-severity warning
-    let fail_on_severity = if cli.deny_warnings {
-        Some(FailOnSeverity::Warning)
-    } else {
-        cli.fail_on_severity.clone()
+    // Resolve effective failure threshold:
+    // - `--fail-on-severity <SEV>` explicitly sets the threshold; if `--deny-warnings` is also
+    //   passed, pick the stricter of the two (Info < Warning < Error).
+    // - Otherwise `--deny-warnings` implies `Warning`.
+    // - Otherwise `fail_on_warnings = true` in `sorark.toml` implies `Warning`.
+    let fail_on_severity = match (&cli.fail_on_severity, cli.deny_warnings) {
+        (Some(sev), true) => Some(sev.clone().min(FailOnSeverity::Warning)),
+        (Some(sev), false) => Some(sev.clone()),
+        (None, true) => Some(FailOnSeverity::Warning),
+        (None, false) if config.fail_on_warnings => Some(FailOnSeverity::Warning),
+        (None, false) => None,
     };
 
-    // Keep config.fail_on_warnings in sync for backwards-compatible internal use
-    if matches!(
+    // Keep config.fail_on_warnings in sync for internal consumers (e.g. sorark-diff)
+    config.fail_on_warnings = matches!(
         fail_on_severity,
         Some(FailOnSeverity::Warning) | Some(FailOnSeverity::Info)
-    ) {
-        config.fail_on_warnings = true;
-    }
+    );
 
     match cli.command {
         Commands::Lint {

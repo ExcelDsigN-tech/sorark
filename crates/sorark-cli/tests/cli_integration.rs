@@ -1540,3 +1540,115 @@ fn cli_diff_gitlab_format_emits_code_quality_json() {
         assert!(rule.starts_with("ARK-DIFF-"), "issue: {issue}");
     }
 }
+
+#[test]
+fn cli_respects_config_fail_on_warnings_and_flag_precedence() {
+    let dir = tempfile::tempdir().unwrap();
+    let contract_path = dir.path().join("warn_only.rs");
+    // Triggers ARK-STOR-002 (Warning) and ARK-UPG-002 (Info), with no Error diagnostics.
+    std::fs::write(
+        &contract_path,
+        r#"
+        use soroban_sdk::{contract, contractimpl, contracttype, Address, Env};
+
+        #[contracttype]
+        pub enum DataKey {
+            Balance(Address),
+        }
+
+        #[contract]
+        pub struct WarnVault;
+
+        #[contractimpl]
+        impl WarnVault {
+            pub fn deposit(env: Env, user: Address, amount: i128) {
+                user.require_auth();
+                env.storage().persistent().set(&DataKey::Balance(user), &amount);
+            }
+        }
+        "#,
+    )
+    .unwrap();
+
+    let strict_cfg = dir.path().join("strict.toml");
+    std::fs::write(&strict_cfg, "fail_on_warnings = true\n").unwrap();
+
+    // 1. Without --deny-warnings or --fail-on-severity, fail_on_warnings = true must exit 1.
+    let out_strict = Command::new(sorark_bin())
+        .args([
+            "--config",
+            strict_cfg.to_str().unwrap(),
+            "lint",
+            contract_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out_strict.status.code(),
+        Some(1),
+        "fail_on_warnings = true in sorark.toml should exit 1 on warnings"
+    );
+
+    // 2. Explicit --fail-on-severity error overrides fail_on_warnings = true.
+    let out_override = Command::new(sorark_bin())
+        .args([
+            "--config",
+            strict_cfg.to_str().unwrap(),
+            "--fail-on-severity",
+            "error",
+            "lint",
+            contract_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out_override.status.code(),
+        Some(0),
+        "--fail-on-severity error should override fail_on_warnings = true"
+    );
+
+    // 3. --fail-on-severity info with --deny-warnings still fails on Info-only contracts.
+    let info_only_path = dir.path().join("info_only.rs");
+    std::fs::write(
+        &info_only_path,
+        r#"
+        use soroban_sdk::{contract, contractimpl, contracttype, Address, Env};
+
+        #[contracttype]
+        pub enum DataKey {
+            Admin,
+        }
+
+        #[contract]
+        pub struct InfoOnly;
+
+        #[contractimpl]
+        impl InfoOnly {
+            pub fn initialize(env: Env, admin: Address) {
+                if env.storage().instance().has(&DataKey::Admin) {
+                    panic!("already init");
+                }
+                env.storage().instance().set(&DataKey::Admin, &admin);
+                env.storage().instance().extend_ttl(17_280, 518_400);
+            }
+        }
+        "#,
+    )
+    .unwrap();
+
+    let out_info = Command::new(sorark_bin())
+        .args([
+            "--deny-warnings",
+            "--fail-on-severity",
+            "info",
+            "lint",
+            info_only_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out_info.status.code(),
+        Some(1),
+        "--fail-on-severity info should fail on Info findings even when --deny-warnings is also set"
+    );
+}

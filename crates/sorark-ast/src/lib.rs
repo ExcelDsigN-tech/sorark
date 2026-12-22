@@ -871,4 +871,32 @@ mod tests {
             "#,
         );
     }
+
+    #[test]
+    fn ark_stor_003_flags_council_key_in_temporary_storage() {
+        let src = r#"
+            use soroban_sdk::{contract, contractimpl, contracttype, Address, Env};
+
+            #[contracttype]
+            pub enum DataKey {
+                Council,
+            }
+
+            #[contract]
+            pub struct GovContract;
+
+            #[contractimpl]
+            impl GovContract {
+                pub fn set_council(env: Env, council: Address) {
+                    env.storage().temporary().set(&DataKey::Council, &council);
+                }
+            }
+        "#;
+        let ctx = parse_single_source("gov", "src/lib.rs", src).unwrap();
+        let diags = run_rules_on_context(&ctx, &SorarkConfig::default());
+        assert!(
+            diags.iter().any(|d| d.rule_id == "ARK-STOR-003"),
+            "Expected ARK-STOR-003 for DataKey::Council in temporary storage, got: {diags:#?}"
+        );
+    }
 }
